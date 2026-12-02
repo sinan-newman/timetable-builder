@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Department timetable builder</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{
   --paper:#f4f5f2;
@@ -269,11 +270,34 @@ details.advanced summary:hover{color:var(--ink)}
 .seg button{font:inherit;font-size:.85rem;padding:6px 14px;border:none;background:var(--card);color:var(--ink-soft);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .empty{color:var(--ink-soft);font-size:.9rem;text-align:center;padding:36px 12px;border:1px dashed var(--line-strong);border-radius:10px}
+.alt-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:0 0 16px}
+.alt-card{background:var(--card);border:1.5px solid var(--line);border-radius:9px;padding:10px 13px;cursor:pointer;text-align:left;font:inherit;color:var(--ink);transition:border-color .12s,background .12s}
+.alt-card:hover{border-color:var(--accent)}
+.alt-card[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.alt-title{font-weight:650;font-size:.9rem;display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px}
+.alt-badge{font-size:.7rem;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--accent);color:var(--accent-ink)}
+.alt-meta{font-size:.78rem;color:var(--ink-soft);line-height:1.4}
+.diag-box{margin-top:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--bad) 25%,transparent)}
+.diag-box h4{margin:0 0 5px;font-size:.86rem;font-weight:650}
+.diag-box ul{margin:4px 0 0;padding-left:18px}
+.grid-tt td.drop-ok{outline:2px solid var(--good);outline-offset:-2px;background:var(--accent-soft) !important}
+.grid-tt td.drop-bad{outline:2px solid var(--bad);outline-offset:-2px;background:var(--bad-bg) !important}
+.grid-tt td.dragging{opacity:.45}
+.drag-banner{position:sticky;top:8px;z-index:20;padding:8px 12px;border-radius:8px;font-size:.85rem;font-weight:550;margin-bottom:10px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.p-time{font-size:.66rem;font-weight:400;color:var(--ink-soft);line-height:1.1;margin-top:2px}
+.break-col{background:var(--paper) !important;color:var(--ink-soft);font-size:.7rem;writing-mode:vertical-rl;text-orientation:mixed;padding:4px 2px !important;width:24px;text-align:center;font-weight:550}
+.check-jump{background:none;border:none;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;padding:0}
+.scroll table th:first-child,.grid-tt th.day{position:sticky;left:0;z-index:2;background:var(--card)}
+.scroll thead th:first-child{background:var(--paper);z-index:3}
+.mobile-day-bar{display:none;margin-bottom:10px;gap:8px;align-items:center}
 
 @media (max-width:640px){
   .wrap{padding:16px 10px 60px}
   h1{font-size:1.25rem}
   .card{padding:12px}
+  .mobile-day-bar{display:flex}
+  .grid-tt.mobile-day-mode{min-width:0}
+  .grid-tt.mobile-day-mode tr[data-day-row].day-hidden{display:none}
 }
 @media print{
   @page{ size:landscape; margin:10mm; }
@@ -301,12 +325,15 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
 
 <header class="top">
   <div>
-    <h1>Department timetable builder</h1>
-    <p>Set up your classes and teachers, enter how many hours each teacher takes in each class, and generate a clash-free timetable.</p>
+    <h1 data-i18n="appTitle">Department timetable builder</h1>
+    <p data-i18n="appSub">Set up your classes and teachers, enter how many hours each teacher takes in each class, and generate a clash-free timetable.</p>
   </div>
   <div class="top-actions">
     <div class="saved" id="savedMsg"></div>
     <div class="top-buttons">
+      <button type="button" class="btn small" id="themeToggleBtn" title="Toggle light/dark mode">🌙 Dark</button>
+      <button type="button" class="btn small" id="langToggleBtn" title="Switch English / Malayalam labels">ML</button>
+      <button type="button" class="btn small" id="namedSavesBtn" title="Save or load named timetables (e.g. Sem 4 - 2026)">📚 Saved</button>
       <button type="button" class="btn small" id="saveSetupBtn" title="Save setup to browser storage so you can safely return later">💾 Save setup</button>
       <button type="button" class="btn small primary" id="shareLinkBtn" title="Share current setup with colleagues via link">🔗 Share link</button>
       <button type="button" class="btn small" id="exportSetupBtn" title="Download timetable setup as a JSON file">📥 Export</button>
@@ -316,10 +343,18 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
   </div>
 </header>
 
+<div id="restoreBanner" class="note ok noprint" style="display:none;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <span id="restoreBannerText"></span>
+  <div class="row" style="gap:6px">
+    <button type="button" class="btn small primary" id="restoreKeepBtn">Keep session</button>
+    <button type="button" class="btn small" id="restoreFreshBtn">Start fresh</button>
+  </div>
+</div>
+
 <nav class="tabs" role="tablist">
-  <button role="tab" aria-selected="true" data-tab="setup">1. Classes &amp; teachers</button>
-  <button role="tab" aria-selected="false" data-tab="hours">2. Teaching hours</button>
-  <button role="tab" aria-selected="false" data-tab="result">3. Timetable</button>
+  <button role="tab" aria-selected="true" data-tab="setup" data-i18n="tab1">1. Classes &amp; teachers</button>
+  <button role="tab" aria-selected="false" data-tab="hours" data-i18n="tab2">2. Teaching hours</button>
+  <button role="tab" aria-selected="false" data-tab="result" data-i18n="tab3">3. Timetable</button>
 </nav>
 
 <!-- ============ SETUP ============ -->
@@ -364,6 +399,10 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
       </label>
       <input type="text" id="dayNames" style="flex:1;min-width:230px" placeholder="Mon, Tue, Wed, Thu, Fri">
     </div>
+    <details class="advanced" style="margin-top:12px">
+      <summary>Period timings &amp; break/lunch slots (optional)</summary>
+      <div id="timingsUI" style="margin-top:10px"></div>
+    </details>
   </div>
 
   <div class="card">
@@ -380,6 +419,12 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
     <p class="hint">Override the daily limit for a specific teacher in a specific class (e.g. allow a teacher with 8 hours in a class to take up to 2 hours per day, while keeping others in that class at max 1).</p>
     <div class="row" id="excAdd" style="gap:8px;align-items:center;flex-wrap:wrap"></div>
     <div id="excList" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Subject &amp; room rules (optional)</h2>
+    <p class="hint">Set per-class subject rules: prevent a subject from repeating on the same day, require consecutive periods for labs (e.g. 2 or 3 in a row), avoid the last period, or assign a shared lab/room to prevent room clashes.</p>
+    <div id="subjRulesUI"></div>
   </div>
 
   <div class="card">
@@ -459,10 +504,20 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
 
     <div class="summary-card" id="summaryCard"></div>
 
+    <div id="preGenChecklist" style="margin-top:12px"></div>
+
+    <details class="advanced" style="margin-top:12px">
+      <summary>PDF header, department details &amp; signature lines (editable)</summary>
+      <div id="pdfMetaUI" style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px"></div>
+    </details>
+
     <div class="row" style="margin-top:14px">
       <button class="btn primary" id="genBtn">Generate timetable</button>
       <button class="btn" id="pdfBtn">Download PDF</button>
+      <button class="btn" id="zipTeachersBtn" title="Download one PDF per teacher inside a ZIP file">All teachers (ZIP)</button>
+      <button class="btn" id="xlsxBtn">Download Excel (.xlsx)</button>
       <button class="btn" id="csvBtn">Download CSV</button>
+      <button class="btn" id="icsBtn" title="Download calendar (.ics) for a teacher">Calendar (.ics)</button>
       <button class="btn" id="printBtn">Print</button>
     </div>
     <div class="bar" id="barWrap" style="display:none"><i id="bar"></i></div>
@@ -476,7 +531,16 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
     <div id="pinList" style="margin-top:12px"></div>
   </div>
 
+  <div class="card noprint" id="subToolCard">
+    <h2>Find substitute</h2>
+    <p class="hint">Pick an absent teacher, day, and period to list teachers who are free and available then.</p>
+    <div class="row" id="subToolControls" style="gap:8px;align-items:center;flex-wrap:wrap"></div>
+    <div id="subToolResult" style="margin-top:10px"></div>
+  </div>
+
   <div id="resultNotes"></div>
+
+  <div id="altPicker" class="alt-bar noprint" style="display:none"></div>
 
   <div class="row noprint" id="viewToggle" style="display:none;margin-bottom:16px;justify-content:space-between">
     <div class="seg">
@@ -484,12 +548,15 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
       <button data-view="teacher" aria-pressed="false">By teacher</button>
       <button data-view="master" aria-pressed="false">Master (all teachers)</button>
     </div>
-    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn small" id="undoBtn" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button type="button" class="btn small" id="redoBtn" disabled title="Redo (Ctrl+Y)">↷ Redo</button>
       <label class="inline"><input type="checkbox" id="optShowSubject" checked> Show subject name</label>
       <label class="inline"><input type="checkbox" id="optShort"> Use short forms</label>
     </div>
   </div>
 
+  <div id="dragFeedback" style="display:none"></div>
 
   <div id="output"></div>
 </section>
@@ -549,6 +616,19 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
     <button type="button" class="btn ghost small" id="shareExportBtn">📥 Or download as file</button>
     <button type="button" class="btn small" id="shareModalDone">Done</button>
   </div>
+</dialog>
+
+<dialog id="namedSavesModal">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h3 style="margin:0;font-size:18px">Saved Timetables</h3>
+    <button type="button" id="namedSavesClose" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--ink-soft);line-height:1">&times;</button>
+  </div>
+  <p class="hint" style="margin:0 0 12px 0">Save multiple named setups in this browser (e.g. "Sem 4 – 2026") and switch between them anytime.</p>
+  <div class="row" style="gap:8px;margin-bottom:14px">
+    <input type="text" id="namedSaveInput" placeholder="e.g. Sem 4 – 2026" style="flex:1">
+    <button type="button" class="btn primary small" id="namedSaveAddBtn">Save current</button>
+  </div>
+  <div id="namedSavesList" style="max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px"></div>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -734,7 +814,7 @@ const DEPARTMENTS = [
 
 function exampleState() {
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-  const mk = (name, perDay, maxTeacherDay = 2) => ({ id: uid("c"), name, perDay, fixed: perDay.map(() => null), compact: true, maxTeacherDay });
+  const mk = (name, perDay, maxTeacherDay = 2) => ({ id: uid("c"), name, perDay, fixed: perDay.map(() => null), compact: true, maxTeacherDay, room: "", noRepeatSubject: false, subjectRules: {} });
   const classes = [
     mk("S1 A", [5, 5, 5, 5, 5], 2),
     mk("S1 B", [5, 5, 5, 5, 5], 2),
@@ -745,10 +825,12 @@ function exampleState() {
     mk("Elective 3", [1, 1, 1, 1, 1], 1)
   ];
   const teachers = Array.from({ length: 8 }, (_, i) => ({
-    id: uid("t"), name: "Teacher " + (i + 1), code: "T" + (i + 1), subject: "", maxPerDay: 5
+    id: uid("t"), name: "Teacher " + (i + 1), code: "T" + (i + 1), subject: "", maxPerDay: 5, unavail: []
   }));
   return {
     days, periods: 5, classes, teachers, alloc: {}, pins: {}, exceptions: {},
+    timings: { periods: ["9:30–10:25", "10:25–11:20", "11:35–12:30", "1:30–2:25", "2:25–3:20"], breaks: [{ afterPeriod: 2, label: "Break" }, { afterPeriod: 3, label: "Lunch" }] },
+    pdfMeta: { institution: "", department: "", academicYear: "", semester: "", classTeacher: "", hodSign: "Head of Department", principalSign: "Principal" },
     opts: {
       maxClassPerDay: 2,
       minTeacherDay: 1,
@@ -765,8 +847,12 @@ function exampleState() {
 
 let S = exampleState();
 let RESULT = null;      // {grid, days, periods, classes, teachers, clashes}
+let ALTERNATIVES = [];
+let ACTIVE_ALT = 0;
 let VIEW = "class";
 let running = false;
+let UNDO_STACK = [];
+let REDO_STACK = [];
 
 /* ---------------------------------------------------------------- storage */
 const LS_KEY = "tt.builder.v1";
@@ -828,11 +914,25 @@ function compactState(s) {
   return {
     d: s.days,
     p: s.periods,
-    t: s.teachers.map(t => [t.name, t.code, t.subject, t.maxPerDay]),
-    c: s.classes.map(c => [c.name, c.perDay, c.maxTeacherDay, c.fixed && c.fixed.some(f => f !== null) ? c.fixed : null]),
+    t: s.teachers.map(t => {
+      const row = [t.name, t.code, t.subject, t.maxPerDay];
+      if (Array.isArray(t.unavail) && t.unavail.length) row.push(t.unavail);
+      return row;
+    }),
+    c: s.classes.map(c => {
+      const hasFixed = c.fixed && c.fixed.some(f => f !== null);
+      const hasSR = c.subjectRules && Object.keys(c.subjectRules).length > 0;
+      const row = [c.name, c.perDay, c.maxTeacherDay, hasFixed ? c.fixed : null];
+      if (c.room || c.noRepeatSubject || hasSR) {
+        row.push(c.room || "", c.noRepeatSubject ? 1 : 0, hasSR ? c.subjectRules : null);
+      }
+      return row;
+    }),
     a,
     pi: pi.length ? pi : undefined,
     x: x.length ? x : undefined,
+    tm: s.timings ? s.timings : undefined,
+    pm: s.pdfMeta ? s.pdfMeta : undefined,
     o: s.opts ? [
       s.opts.minTeacherDay,
       s.opts.maxRun,
@@ -854,14 +954,18 @@ function expandState(obj) {
     name: row[0],
     code: row[1] || "",
     subject: row[2] || "",
-    maxPerDay: row[3] !== undefined ? row[3] : 4
+    maxPerDay: row[3] !== undefined ? row[3] : 4,
+    unavail: Array.isArray(row[4]) ? row[4] : []
   }));
   const classes = (obj.c || []).map(row => ({
     id: uid("c"),
     name: row[0],
     perDay: row[1],
     maxTeacherDay: row[2] !== undefined ? row[2] : 2,
-    fixed: row[3] || Array.from({ length: (obj.d || []).length || 5 }, () => null)
+    fixed: row[3] || Array.from({ length: (obj.d || []).length || 5 }, () => null),
+    room: row[4] || "",
+    noRepeatSubject: !!row[5],
+    subjectRules: (row[6] && typeof row[6] === "object") ? row[6] : {}
   }));
   const alloc = {};
   (obj.a || []).forEach(([ti, ci, hrs]) => {
@@ -898,6 +1002,8 @@ function expandState(obj) {
     alloc,
     pins,
     exceptions,
+    timings: obj.tm || exampleState().timings,
+    pdfMeta: obj.pm || exampleState().pdfMeta,
     opts
   };
 }
@@ -1041,9 +1147,16 @@ async function boot() {
         const lastTime = localStorage.getItem(LS_TIME_KEY);
         if (lastTime) stamp("Saved " + lastTime);
         else stamp("Saved on this device");
+        const banner = el("restoreBanner");
+        const bText = el("restoreBannerText");
+        if (banner && bText) {
+          bText.textContent = `Restored your last session${lastTime ? " (saved " + lastTime + ")" : ""}.`;
+          banner.style.display = "flex";
+        }
       }
     } catch (e) { /* ignore */ }
   }
+  initThemeAndLang();
 
   renderAll();
   if (window.claude && claude.use) {
@@ -1063,6 +1176,16 @@ function normalise() {
   S.classes.forEach(c => {
     c.perDay = Array.from({ length: D }, (_, d) => Math.min(P, +c.perDay[d] || 0));
     c.maxTeacherDay = Math.max(1, Math.min(P, +c.maxTeacherDay || +S.opts.maxClassPerDay || 2));
+    c.room = typeof c.room === "string" ? c.room.trim() : "";
+    c.noRepeatSubject = !!c.noRepeatSubject;
+    if (!c.subjectRules || typeof c.subjectRules !== "object") c.subjectRules = {};
+    Object.keys(c.subjectRules).forEach(subj => {
+      const r = c.subjectRules[subj];
+      if (!r || typeof r !== "object") { delete c.subjectRules[subj]; return; }
+      r.consec = Math.max(1, Math.min(P, +r.consec || 1));
+      r.avoidLast = !!r.avoidLast;
+      r.room = typeof r.room === "string" ? r.room.trim() : "";
+    });
     const old = Array.isArray(c.fixed) ? c.fixed : [];
     c.fixed = Array.from({ length: D }, (_, d) => {
       const f = old[d];
@@ -1072,7 +1195,15 @@ function normalise() {
     });
     c.fixed.forEach((f, d) => { if (f) c.perDay[d] = f.length; });
   });
-  S.teachers.forEach(t => { t.maxPerDay = Math.max(1, Math.min(P, +t.maxPerDay || P)); });
+  S.teachers.forEach(t => {
+    t.maxPerDay = Math.max(1, Math.min(P, +t.maxPerDay || P));
+    if (!Array.isArray(t.unavail)) t.unavail = [];
+    t.unavail = [...new Set(t.unavail.filter(k => {
+      if (typeof k !== "string") return false;
+      const [d, p] = k.split("_").map(Number);
+      return d >= 0 && d < D && p >= 0 && p < P;
+    }))];
+  });
   S.opts.maxRun = Math.max(1, Math.min(P, +S.opts.maxRun || 2));
   const used = new Set();
   S.teachers.forEach(t => {
@@ -1105,6 +1236,13 @@ function normalise() {
     if (!okT || !okC) delete S.exceptions[k];
     else S.exceptions[k] = Math.max(1, Math.min(P, +S.exceptions[k] || 1));
   });
+  if (!S.timings || typeof S.timings !== "object") S.timings = exampleState().timings;
+  if (!Array.isArray(S.timings.periods)) S.timings.periods = [];
+  S.timings.periods = Array.from({ length: P }, (_, p) => typeof S.timings.periods[p] === "string" ? S.timings.periods[p] : "");
+  if (!Array.isArray(S.timings.breaks)) S.timings.breaks = [];
+  S.timings.breaks = S.timings.breaks.filter(b => b && b.afterPeriod >= 1 && b.afterPeriod < P && String(b.label || "").trim());
+  if (!S.pdfMeta || typeof S.pdfMeta !== "object") S.pdfMeta = exampleState().pdfMeta;
+  S.pdfMeta = Object.assign(exampleState().pdfMeta, S.pdfMeta);
 }
 
 const pinKey = (cid, d, p) => cid + "|" + d + "|" + p;
@@ -1129,16 +1267,68 @@ function renderWeek() {
   el("nDays").value = S.days.length;
   el("nPeriods").value = S.periods;
   el("dayNames").value = S.days.join(", ");
+  renderTimings();
+}
+
+function renderTimings() {
+  const box = el("timingsUI");
+  if (!box) return;
+  if (!S.timings) normalise();
+  const pInputs = Array.from({ length: S.periods }, (_, p) => `
+    <label style="display:inline-flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--ink-soft)">
+      P${p + 1}
+      <input type="text" data-ptime="${p}" value="${esc(S.timings.periods[p] || "")}" placeholder="e.g. 9:00–9:50" style="width:105px;font-size:.82rem;padding:4px 6px">
+    </label>
+  `).join("");
+  const brks = (S.timings.breaks || []).map((b, i) => `
+    <span class="chip">After P${b.afterPeriod}: ${esc(b.label)} <button type="button" class="del" data-del-brk="${i}">&times;</button></span>
+  `).join("");
+  const pOpts = Array.from({ length: Math.max(1, S.periods - 1) }, (_, p) => `<option value="${p + 1}">After P${p + 1}</option>`).join("");
+  box.innerHTML = `
+    <div class="row" style="gap:10px;margin-bottom:10px">${pInputs}</div>
+    <div class="row" style="gap:8px;align-items:center">
+      <span style="font-size:.82rem;color:var(--ink-soft)">Break/Lunch:</span>
+      <select id="brkAfter" style="width:auto">${pOpts}</select>
+      <input type="text" id="brkLabel" placeholder="e.g. Break 10:40–10:55" style="width:180px">
+      <button type="button" class="btn small" id="brkAddBtn">Add break</button>
+    </div>
+    ${brks ? `<div class="chips" style="margin-top:8px">${brks}</div>` : ""}
+  `;
+  box.querySelectorAll("[data-ptime]").forEach(inp => {
+    inp.oninput = () => {
+      S.timings.periods[+inp.dataset.ptime] = inp.value.trim();
+      save();
+      if (RESULT) renderResult();
+    };
+  });
+  if (el("brkAddBtn")) {
+    el("brkAddBtn").onclick = () => {
+      const afterPeriod = +el("brkAfter").value || 1;
+      const label = (el("brkLabel").value || "").trim();
+      if (!label) return;
+      S.timings.breaks.push({ afterPeriod, label });
+      renderTimings(); save();
+      if (RESULT) renderResult();
+    };
+  }
+  box.querySelectorAll("[data-del-brk]").forEach(b => {
+    b.onclick = () => {
+      S.timings.breaks.splice(+b.dataset.delBrk, 1);
+      renderTimings(); save();
+      if (RESULT) renderResult();
+    };
+  });
 }
 
 let openClass = null;
+let openTeacherUnavail = null;
 
 function renderClasses() {
   const h = [];
-  const cols = S.days.length + 5;
+  const cols = S.days.length + 6;
   h.push("<thead><tr><th style='min-width:130px'>Class</th>");
   S.days.forEach(d => h.push(`<th class="num">${esc(d)}</th>`));
-  h.push("<th class='num'>Week</th><th class='num' title='Maximum hours any teacher can take in this class in one day'>Max/t/day</th><th style='width:120px'>Periods</th><th style='width:34px'></th></tr></thead><tbody>");
+  h.push("<th class='num'>Week</th><th class='num' title='Maximum hours any teacher can take in this class in one day'>Max/t/day</th><th style='width:105px' title='Default classroom (optional, prevents room clashes)'>Room</th><th style='width:100px'>Periods</th><th style='width:34px'></th></tr></thead><tbody>");
   S.classes.forEach((c, i) => {
     const anyFixed = c.fixed.some(Boolean);
     h.push("<tr>");
@@ -1149,6 +1339,7 @@ function renderClasses() {
     });
     h.push(`<td class="total">${classHours(c)}</td>`);
     h.push(`<td class="pad num"><input type="number" min="1" max="${S.periods}" data-c="${i}" data-f="maxTeacherDay" value="${c.maxTeacherDay || 2}" title="Maximum hours for any teacher in this class per day (Strict)"></td>`);
+    h.push(`<td class="pad"><input type="text" data-c="${i}" data-f="room" value="${esc(c.room || "")}" placeholder="optional"></td>`);
     h.push(`<td style="text-align:center"><button class="btn small" data-pick="${i}">${openClass === i ? "Hide" : (anyFixed ? "Chosen" : "Choose")}</button></td>`);
     h.push(`<td style="text-align:center"><button class="del" data-del-c="${i}" title="Remove class">&times;</button></td>`);
     h.push("</tr>");
@@ -1212,18 +1403,42 @@ function setTeacherTotalHours(teacherIndex, newTotal) {
   }
 }
 
+function unavailPicker(t, ti) {
+  const set = new Set(t.unavail || []);
+  const h = [];
+  h.push(`<p class="hint" style="margin:2px 0 10px">Tick any day/period when <strong>${esc(t.name)}</strong> is <strong>unavailable</strong>. The generator will never place them in ticked slots.</p>`);
+  h.push('<table class="pick"><thead><tr><th></th>');
+  for (let p = 0; p < S.periods; p++) h.push(`<th>P${p + 1}</th>`);
+  h.push("<th>Whole day</th></tr></thead><tbody>");
+  S.days.forEach((day, d) => {
+    let allDay = true;
+    for (let p = 0; p < S.periods; p++) if (!set.has(d + "_" + p)) { allDay = false; break; }
+    h.push(`<tr><th>${esc(day)}</th>`);
+    for (let p = 0; p < S.periods; p++) {
+      const on = set.has(d + "_" + p);
+      h.push(`<td><input type="checkbox" data-tu="${ti}_${d}_${p}"${on ? " checked" : ""}></td>`);
+    }
+    h.push(`<td><input type="checkbox" data-tuday="${ti}_${d}"${allDay ? " checked" : ""}></td></tr>`);
+  });
+  h.push("</tbody></table>");
+  return h.join("");
+}
+
 function renderTeachers() {
   const h = [];
-  h.push("<thead><tr><th style='min-width:130px'>Teacher</th><th style='width:95px'>Short form</th><th style='min-width:130px'>Subject</th><th class='num'>Max/day</th><th class='num' style='min-width:95px'>Assigned hrs</th><th style='width:34px'></th></tr></thead><tbody>");
+  h.push("<thead><tr><th style='min-width:130px'>Teacher</th><th style='width:95px'>Short form</th><th style='min-width:130px'>Subject</th><th class='num'>Max/day</th><th class='num' style='min-width:95px'>Assigned hrs</th><th style='width:110px'>Unavailable</th><th style='width:34px'></th></tr></thead><tbody>");
   S.teachers.forEach((t, i) => {
+    const uCount = Array.isArray(t.unavail) ? t.unavail.length : 0;
     h.push("<tr>");
     h.push(`<td class="pad"><input type="text" data-t="${i}" data-f="name" value="${esc(t.name)}"></td>`);
     h.push(`<td class="pad"><input type="text" data-t="${i}" data-f="code" maxlength="8" style="text-transform:uppercase;text-align:center" value="${esc(t.code || "")}"></td>`);
     h.push(`<td class="pad"><input type="text" data-t="${i}" data-f="subject" value="${esc(t.subject || "")}" placeholder="optional"></td>`);
     h.push(`<td class="pad num"><input type="number" min="1" max="${S.periods}" data-t="${i}" data-f="maxPerDay" value="${t.maxPerDay}"></td>`);
     h.push(`<td class="pad num"><input type="number" min="0" max="60" data-t="${i}" data-f="assignedHours" value="${teacherLoad(t)}" title="Total assigned weekly hours for this teacher (editable)"></td>`);
+    h.push(`<td style="text-align:center"><button class="btn small" data-unavail="${i}">${openTeacherUnavail === i ? "Hide" : (uCount ? `${uCount} off` : "None")}</button></td>`);
     h.push(`<td style="text-align:center"><button class="del" data-del-t="${i}" title="Remove teacher">&times;</button></td>`);
     h.push("</tr>");
+    if (openTeacherUnavail === i) h.push(`<tr><td colspan="7" style="background:var(--paper)">${unavailPicker(t, i)}</td></tr>`);
   });
   h.push("</tbody>");
   el("teacherTable").innerHTML = h.join("");
@@ -1253,6 +1468,8 @@ function renderAlloc() {
   renderAllocNotes();
 }
 
+const subjectOf = t => ((t && t.subject) ? t.subject.trim() : "") || (t ? t.name : "");
+
 function problems() {
   const out = [];
   if (!S.classes.length) out.push("Add at least one class.");
@@ -1266,12 +1483,24 @@ function problems() {
   });
   S.teachers.forEach(t => {
     const load = teacherLoad(t);
-    if (load > t.maxPerDay * S.days.length) out.push(`${t.name} has ${load} hours but can only take ${t.maxPerDay * S.days.length} at ${t.maxPerDay} per day.`);
+    const uSet = new Set(t.unavail || []);
+    const availSlots = S.days.length * S.periods - uSet.size;
+    if (load > availSlots) out.push(`${t.name} has ${load} hours allocated but only ${availSlots} available slots after marking ${uSet.size} unavailable.`);
+    let availDaysCap = 0;
+    for (let d = 0; d < S.days.length; d++) {
+      let freeToday = 0;
+      for (let p = 0; p < S.periods; p++) if (!uSet.has(d + "_" + p)) freeToday++;
+      availDaysCap += Math.min(t.maxPerDay, freeToday);
+    }
+    if (load > availDaysCap) out.push(`${t.name} has ${load} hours but can take at most ${availDaysCap} hours across available slots (max ${t.maxPerDay}/day).`);
   });
   S.classes.forEach(c => {
+    const subjHours = {};
     S.teachers.forEach(t => {
       const hours = allocOf(t.id, c.id);
       if (hours > 0) {
+        const s = subjectOf(t);
+        subjHours[s] = (subjHours[s] || 0) + hours;
         const excKey = t.id + "|" + c.id;
         const limit = (S.exceptions && S.exceptions[excKey] !== undefined)
           ? +S.exceptions[excKey]
@@ -1279,8 +1508,21 @@ function problems() {
         if (hours > limit * S.days.length) {
           out.push(`${t.name} is allocated ${hours} hours in ${c.name}, but the daily limit is ${limit} hr/day (${limit * S.days.length} hrs max over ${S.days.length} days). Add a teacher exception or increase the limit.`);
         }
+        const sr = c.subjectRules && c.subjectRules[s];
+        if (sr && sr.consec > 1) {
+          if (sr.consec > limit) out.push(`${c.name} (${s}) needs ${sr.consec} consecutive periods, but daily limit for ${t.name} in ${c.name} is ${limit}. Raise Max/t/day or add an exception.`);
+          if (sr.consec > (S.opts.maxRun || 2)) out.push(`${c.name} (${s}) needs ${sr.consec} consecutive periods, which exceeds global max continuous hours (${S.opts.maxRun || 2}).`);
+          if (hours < sr.consec) out.push(`${c.name} (${s}) needs ${sr.consec} consecutive periods, but only ${hours} hours are allocated.`);
+        }
       }
     });
+    if (c.noRepeatSubject) {
+      Object.keys(subjHours).forEach(s => {
+        if (subjHours[s] > S.days.length) {
+          out.push(`${c.name} has "no subject more than once per day", but ${s} has ${subjHours[s]} hours across ${S.days.length} days.`);
+        }
+      });
+    }
   });
   const seen = {};
   S.classes.forEach(c => {
@@ -1292,6 +1534,10 @@ function problems() {
       const slot = pin.d + "|" + pin.p + "|" + pin.t;
       if (seen[slot]) out.push(`${nameOfT(pin.t)} is locked into two classes at ${S.days[pin.d]} period ${pin.p + 1}.`);
       seen[slot] = true;
+      const tObj = S.teachers.find(x => x.id === pin.t);
+      if (tObj && Array.isArray(tObj.unavail) && tObj.unavail.includes(pin.d + "_" + pin.p)) {
+        out.push(`${tObj.name} is locked into ${c.name} at ${S.days[pin.d]} P${pin.p + 1}, which is marked unavailable.`);
+      }
     });
     Object.keys(perDayPins).forEach(d => {
       if (perDayPins[d] > (+c.perDay[d] || 0)) out.push(`${c.name} has ${perDayPins[d]} locked hours on ${S.days[d]} but only ${+c.perDay[d] || 0} hours that day.`);
@@ -1322,6 +1568,7 @@ function renderPins() {
   el("pinAddBtn").onclick = () => {
     const cid = el("pinC").value, d = +el("pinD").value, p = +el("pinP").value, tid = el("pinT").value;
     if (!cid || !tid) return;
+    pushUndo();
     S.pins[pinKey(cid, d, p)] = tid;
     normalise(); renderPins(); renderResult(); save();
   };
@@ -1333,9 +1580,9 @@ function renderPins() {
     return `<span class="chip">${esc(c ? c.name : "?")} · ${esc(S.days[+d])} P${+p + 1} · ${esc(nameOfT(S.pins[k]))}<button class="del" data-unpin="${k}" title="Unlock">&times;</button></span>`;
   }).join("");
   el("pinList").innerHTML = `<div class="chips">${items}</div><div class="row" style="margin-top:10px"><button class="btn small" id="clearPins">Unlock everything</button></div>`;
-  el("clearPins").onclick = () => { S.pins = {}; renderPins(); renderResult(); save(); };
+  el("clearPins").onclick = () => { pushUndo(); S.pins = {}; renderPins(); renderResult(); save(); };
   el("pinList").querySelectorAll("[data-unpin]").forEach(b => {
-    b.onclick = () => { delete S.pins[b.dataset.unpin]; renderPins(); renderResult(); save(); };
+    b.onclick = () => { pushUndo(); delete S.pins[b.dataset.unpin]; renderPins(); renderResult(); save(); };
   });
 }
 
@@ -1401,11 +1648,175 @@ function renderExceptions() {
   });
 }
 
+let srSelectedClass = null;
+function renderSubjectRules() {
+  const box = el("subjRulesUI");
+  if (!box) return;
+  if (!S.classes.length || !S.teachers.length) {
+    box.innerHTML = `<p class="hint" style="margin:0">Add classes and teachers first.</p>`;
+    return;
+  }
+  if (!srSelectedClass || !S.classes.some(c => c.id === srSelectedClass)) {
+    srSelectedClass = S.classes[0].id;
+  }
+  const c = S.classes.find(x => x.id === srSelectedClass);
+  const subjects = [...new Set(S.teachers.map(subjectOf))].filter(Boolean);
+  const classOpts = S.classes.map(x => `<option value="${x.id}"${x.id === c.id ? " selected" : ""}>${esc(x.name)}</option>`).join("");
+  const subjOpts = subjects.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
+
+  const rulesHtml = [];
+  S.classes.forEach(cls => {
+    if (cls.noRepeatSubject) {
+      rulesHtml.push(`<span class="chip">${esc(cls.name)}: no subject &gt;1/day <button class="del" data-sr-norep="${cls.id}" title="Remove">&times;</button></span>`);
+    }
+    Object.keys(cls.subjectRules || {}).forEach(subj => {
+      const r = cls.subjectRules[subj];
+      const parts = [];
+      if (r.consec > 1) parts.push(`${r.consec} consecutive`);
+      if (r.avoidLast) parts.push(`avoid last period`);
+      if (r.room) parts.push(`room: ${r.room}`);
+      if (!parts.length) return;
+      rulesHtml.push(`<span class="chip">${esc(cls.name)} · ${esc(subj)} (${esc(parts.join(", "))}) <button class="del" data-sr-del="${esc(cls.id)}|${esc(subj)}" title="Remove rule">&times;</button></span>`);
+    });
+  });
+
+  box.innerHTML = `
+    <div class="row" style="gap:8px;align-items:center;margin-bottom:10px">
+      <span style="font-size:.85rem;color:var(--ink-soft)">Class</span>
+      <select id="srClassSel" style="width:auto">${classOpts}</select>
+      <label class="inline"><input type="checkbox" id="srNoRepeat"${c.noRepeatSubject ? " checked" : ""}> No subject more than once per day</label>
+    </div>
+    <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="font-size:.85rem;color:var(--ink-soft)">Subject</span>
+      <select id="srSubjSel" style="width:auto">${subjOpts}</select>
+      <label class="inline">Consecutive hrs <input type="number" id="srConsec" min="1" max="${S.periods}" value="1" style="width:54px"></label>
+      <label class="inline"><input type="checkbox" id="srAvoidLast"> Avoid last period</label>
+      <input type="text" id="srRoom" placeholder="Room/Lab (optional)" style="width:140px">
+      <button type="button" class="btn" id="srAddBtn">Save rule</button>
+    </div>
+    <div style="margin-top:12px">
+      ${rulesHtml.length ? `<div class="chips">${rulesHtml.join("")}</div>` : `<p class="hint" style="margin:0">No subject or lab rules set yet.</p>`}
+    </div>
+  `;
+
+  el("srClassSel").onchange = e => { srSelectedClass = e.target.value; renderSubjectRules(); };
+  el("srNoRepeat").onchange = e => { c.noRepeatSubject = e.target.checked; renderSubjectRules(); renderAllocNotes(); save(); };
+  el("srAddBtn").onclick = () => {
+    const subj = el("srSubjSel").value;
+    if (!subj) return;
+    const consec = Math.max(1, Math.min(S.periods, +el("srConsec").value || 1));
+    const avoidLast = el("srAvoidLast").checked;
+    const room = el("srRoom").value.trim();
+    if (!c.subjectRules) c.subjectRules = {};
+    if (consec <= 1 && !avoidLast && !room) delete c.subjectRules[subj];
+    else c.subjectRules[subj] = { consec, avoidLast, room };
+    normalise(); renderSubjectRules(); renderAllocNotes(); save();
+  };
+  box.querySelectorAll("[data-sr-norep]").forEach(b => {
+    b.onclick = () => {
+      const cls = S.classes.find(x => x.id === b.dataset.srNorep);
+      if (cls) cls.noRepeatSubject = false;
+      renderSubjectRules(); renderAllocNotes(); save();
+    };
+  });
+  box.querySelectorAll("[data-sr-del]").forEach(b => {
+    b.onclick = () => {
+      const idxBar = b.dataset.srDel.indexOf("|");
+      const cid = b.dataset.srDel.slice(0, idxBar);
+      const subj = b.dataset.srDel.slice(idxBar + 1);
+      const cls = S.classes.find(x => x.id === cid);
+      if (cls && cls.subjectRules) delete cls.subjectRules[subj];
+      renderSubjectRules(); renderAllocNotes(); save();
+    };
+  });
+}
+
+function pushUndo() {
+  if (!RESULT) return;
+  UNDO_STACK.push({
+    grid: RESULT.grid.slice(),
+    pins: JSON.parse(JSON.stringify(S.pins || {}))
+  });
+  if (UNDO_STACK.length > 40) UNDO_STACK.shift();
+  REDO_STACK = [];
+  updateUndoBtns();
+}
+
+function updateUndoBtns() {
+  if (el("undoBtn")) el("undoBtn").disabled = UNDO_STACK.length === 0;
+  if (el("redoBtn")) el("redoBtn").disabled = REDO_STACK.length === 0;
+}
+
+function applySnapshot(snap) {
+  if (!snap || !RESULT) return;
+  RESULT.grid = snap.grid.slice();
+  S.pins = JSON.parse(JSON.stringify(snap.pins || {}));
+  refreshResultAfterEdit();
+  renderPins();
+  save();
+}
+
+function undoEdit() {
+  if (!UNDO_STACK.length || !RESULT) return;
+  REDO_STACK.push({
+    grid: RESULT.grid.slice(),
+    pins: JSON.parse(JSON.stringify(S.pins || {}))
+  });
+  applySnapshot(UNDO_STACK.pop());
+  updateUndoBtns();
+  showToast("Undid last timetable edit");
+}
+
+function redoEdit() {
+  if (!REDO_STACK.length || !RESULT) return;
+  UNDO_STACK.push({
+    grid: RESULT.grid.slice(),
+    pins: JSON.parse(JSON.stringify(S.pins || {}))
+  });
+  applySnapshot(REDO_STACK.pop());
+  updateUndoBtns();
+  showToast("Redid timetable edit");
+}
+
+function refreshResultAfterEdit() {
+  if (!RESULT) return;
+  const sv = buildSolver();
+  const updated = buildResultObj(sv, RESULT.grid, sv.cost(RESULT.grid));
+  RESULT = updated;
+  if (ALTERNATIVES.length && ALTERNATIVES[ACTIVE_ALT]) {
+    ALTERNATIVES[ACTIVE_ALT] = updated;
+  }
+  renderResult();
+}
+
+function evaluateSwap(R, ci, d1, p1, d2, p2) {
+  const c = S.classes[ci];
+  if (c) {
+    if (c.fixed[d1] && !c.fixed[d1].includes(p1)) return { ok: false, reason: `${c.name} does not meet at ${R.days[d1]} P${p1 + 1}` };
+    if (c.fixed[d2] && !c.fixed[d2].includes(p2)) return { ok: false, reason: `${c.name} does not meet at ${R.days[d2]} P${p2 + 1}` };
+  }
+  const testGrid = R.grid.slice();
+  const i1 = R.idx(ci, d1, p1), i2 = R.idx(ci, d2, p2);
+  const tmp = testGrid[i1]; testGrid[i1] = testGrid[i2]; testGrid[i2] = tmp;
+  const sv = buildSolver();
+  const newClashes = sv.clashList(testGrid);
+  if (!newClashes.length) return { ok: true, reason: "Valid swap — no clashes!" };
+  const oldSet = new Set(R.clashes.map(x => JSON.stringify(x)));
+  const added = newClashes.filter(x => !oldSet.has(JSON.stringify(x)));
+  if (!added.length) return { ok: true, reason: "Valid swap (no new clashes)" };
+  const desc = describeClashes({ ...R, grid: testGrid, clashes: added });
+  const plain = desc[0] ? desc[0].replace(/<[^>]+>/g, "") : "Constraint clash";
+  return { ok: false, reason: plain };
+}
+
+let dragSrc = null;
+
 el("output").addEventListener("click", e => {
   const td = e.target.closest("td[data-pin]");
   if (!td || VIEW !== "class") return;
   const [ci, d, p] = td.dataset.pin.split("_").map(Number);
   const c = S.classes[ci]; if (!c) return;
+  pushUndo();
   const k = pinKey(c.id, d, p);
   if (S.pins[k]) delete S.pins[k];
   else {
@@ -1415,6 +1826,66 @@ el("output").addEventListener("click", e => {
     if (!S.pins[k]) { delete S.pins[k]; return; }
   }
   renderPins(); renderResult(); save();
+});
+
+el("output").addEventListener("dragstart", e => {
+  const td = e.target.closest("td[data-cell]");
+  if (!td || VIEW !== "class" || !RESULT) return;
+  const [ci, d, p] = td.dataset.cell.split("_").map(Number);
+  dragSrc = { ci, d, p };
+  td.classList.add("dragging");
+  if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", td.dataset.cell); }
+});
+
+el("output").addEventListener("dragover", e => {
+  if (!dragSrc || VIEW !== "class" || !RESULT) return;
+  const td = e.target.closest("td[data-cell]");
+  if (!td) return;
+  const [ci, d, p] = td.dataset.cell.split("_").map(Number);
+  if (ci !== dragSrc.ci || (d === dragSrc.d && p === dragSrc.p)) return;
+  e.preventDefault();
+  el("output").querySelectorAll(".drop-ok,.drop-bad").forEach(x => x.classList.remove("drop-ok", "drop-bad"));
+  const res = evaluateSwap(RESULT, ci, dragSrc.d, dragSrc.p, d, p);
+  td.classList.add(res.ok ? "drop-ok" : "drop-bad");
+  const fb = el("dragFeedback");
+  if (fb) {
+    fb.style.display = "block";
+    fb.className = "drag-banner " + (res.ok ? "note ok" : "note bad");
+    fb.textContent = (res.ok ? "✓ " : "⚠ ") + res.reason;
+  }
+});
+
+el("output").addEventListener("drop", e => {
+  if (!dragSrc || VIEW !== "class" || !RESULT) return;
+  const td = e.target.closest("td[data-cell]");
+  if (!td) return;
+  const [ci, d, p] = td.dataset.cell.split("_").map(Number);
+  if (ci !== dragSrc.ci || (d === dragSrc.d && p === dragSrc.p)) return;
+  e.preventDefault();
+  pushUndo();
+  const i1 = RESULT.idx(ci, dragSrc.d, dragSrc.p), i2 = RESULT.idx(ci, d, p);
+  const tmp = RESULT.grid[i1]; RESULT.grid[i1] = RESULT.grid[i2]; RESULT.grid[i2] = tmp;
+  dragSrc = null;
+  if (el("dragFeedback")) el("dragFeedback").style.display = "none";
+  refreshResultAfterEdit();
+  save();
+});
+
+el("output").addEventListener("dragend", () => {
+  dragSrc = null;
+  el("output").querySelectorAll(".dragging,.drop-ok,.drop-bad").forEach(x => x.classList.remove("dragging", "drop-ok", "drop-bad"));
+  if (el("dragFeedback")) el("dragFeedback").style.display = "none";
+});
+
+if (el("undoBtn")) el("undoBtn").onclick = undoEdit;
+if (el("redoBtn")) el("redoBtn").onclick = redoEdit;
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undoEdit(); }
+    else if (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey)) { e.preventDefault(); redoEdit(); }
+  }
 });
 
 /* ---------------------------------------------------------------- department preset logic */
@@ -1567,6 +2038,7 @@ function renderAll() {
   if (el("optShowSubject")) el("optShowSubject").checked = S.opts.showSubject !== undefined ? !!S.opts.showSubject : true;
   renderPins();
   renderExceptions();
+  renderSubjectRules();
   renderSummary();
 }
 
@@ -1617,6 +2089,7 @@ el("classTable").addEventListener("input", e => {
   const i = +t.dataset.c; if (isNaN(i)) return;
   const c = S.classes[i];
   if (t.dataset.f === "name") c.name = t.value;
+  else if (t.dataset.f === "room") c.room = t.value.trim();
   else if (t.dataset.f === "maxTeacherDay") {
     c.maxTeacherDay = Math.max(1, Math.min(S.periods, +t.value || 1));
   }
@@ -1640,20 +2113,44 @@ el("classTable").addEventListener("click", e => {
   renderAll(); save();
 });
 el("addClass").onclick = () => {
-  S.classes.push({ id: uid("c"), name: "Class " + (S.classes.length + 1), perDay: S.days.map(() => S.periods), fixed: S.days.map(() => null), compact: true, maxTeacherDay: S.opts.maxClassPerDay || 2 });
+  S.classes.push({ id: uid("c"), name: "Class " + (S.classes.length + 1), perDay: S.days.map(() => S.periods), fixed: S.days.map(() => null), compact: true, maxTeacherDay: S.opts.maxClassPerDay || 2, room: "", noRepeatSubject: false, subjectRules: {} });
   renderAll(); save();
 };
 
 el("teacherTable").addEventListener("input", e => {
-  const i = +e.target.dataset.t; if (isNaN(i)) return;
-  const t = S.teachers[i], f = e.target.dataset.f;
+  const tgt = e.target;
+  if (tgt.dataset.tu !== undefined) {
+    const [ti, d, p] = tgt.dataset.tu.split("_").map(Number);
+    const t = S.teachers[ti];
+    if (!Array.isArray(t.unavail)) t.unavail = [];
+    const k = d + "_" + p;
+    const set = new Set(t.unavail);
+    tgt.checked ? set.add(k) : set.delete(k);
+    t.unavail = [...set];
+    renderTeachers(); renderAllocNotes(); save(); return;
+  }
+  if (tgt.dataset.tuday !== undefined) {
+    const [ti, d] = tgt.dataset.tuday.split("_").map(Number);
+    const t = S.teachers[ti];
+    if (!Array.isArray(t.unavail)) t.unavail = [];
+    const set = new Set(t.unavail);
+    for (let p = 0; p < S.periods; p++) {
+      const k = d + "_" + p;
+      tgt.checked ? set.add(k) : set.delete(k);
+    }
+    t.unavail = [...set];
+    renderTeachers(); renderAllocNotes(); save(); return;
+  }
+  const i = +tgt.dataset.t; if (isNaN(i)) return;
+  const t = S.teachers[i], f = tgt.dataset.f;
   if (f === "maxPerDay") {
-    t[f] = Math.max(1, Math.min(S.periods, +e.target.value || 1));
+    t[f] = Math.max(1, Math.min(S.periods, +tgt.value || 1));
   } else if (f === "assignedHours") {
-    setTeacherTotalHours(i, e.target.value);
+    setTeacherTotalHours(i, tgt.value);
     renderAlloc();
   } else {
-    t[f] = e.target.value;
+    t[f] = tgt.value;
+    if (f === "subject") renderSubjectRules();
   }
   save();
 });
@@ -1668,15 +2165,18 @@ el("teacherTable").addEventListener("change", e => {
   }
 });
 el("teacherTable").addEventListener("click", e => {
+  const ua = e.target.dataset.unavail;
+  if (ua !== undefined) { openTeacherUnavail = openTeacherUnavail === +ua ? null : +ua; renderTeachers(); return; }
   const i = e.target.dataset.delT; if (i === undefined) return;
   const t = S.teachers.splice(+i, 1)[0];
   S.classes.forEach(c => delete S.alloc[key(t.id, c.id)]);
   Object.keys(S.pins).forEach(k => { if (S.pins[k] === t.id) delete S.pins[k]; });
   Object.keys(S.exceptions || {}).forEach(k => { if (k.startsWith(t.id + "|")) delete S.exceptions[k]; });
+  openTeacherUnavail = null;
   renderAll(); save();
 });
 el("addTeacher").onclick = () => {
-  S.teachers.push({ id: uid("t"), name: "Teacher " + (S.teachers.length + 1), code: "", subject: "", maxPerDay: Math.min(5, S.periods) });
+  S.teachers.push({ id: uid("t"), name: "Teacher " + (S.teachers.length + 1), code: "", subject: "", maxPerDay: Math.min(5, S.periods), unavail: [] });
   normalise(); renderAll(); save();
 };
 
@@ -1736,6 +2236,91 @@ document.querySelectorAll(".step-btn").forEach(btn => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   };
 });
+function jumpToTab(tabName, selector) {
+  const btn = document.querySelector(`nav.tabs button[data-tab="${tabName}"]`);
+  if (btn) btn.click();
+  setTimeout(() => {
+    const target = selector ? document.querySelector(selector) : null;
+    if (target && target.scrollIntoView) target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 60);
+}
+
+function renderPreGenChecklist() {
+  const box = el("preGenChecklist");
+  if (!box) return;
+  const probs = problems();
+  if (!probs.length) {
+    box.innerHTML = `<div class="note ok" style="margin:0">✓ Pre-generate check passed — all class hours, teacher capacities, and rules are ready.</div>`;
+    return;
+  }
+  const items = probs.map(msg => {
+    let tab = "setup", sel = "#classTable";
+    if (msg.includes("allocated") && msg.includes("hours in the week")) { tab = "hours"; sel = "#allocTable"; }
+    else if (msg.includes("available slots") || msg.includes("max ") || msg.includes("unavailable")) { tab = "setup"; sel = "#teacherTable"; }
+    else if (msg.includes("locked")) { tab = "result"; sel = "#pinList"; }
+    else if (msg.includes("consecutive") || msg.includes("once per day")) { tab = "setup"; sel = "#subjRulesUI"; }
+    return `<li><button type="button" class="check-jump" data-jtab="${tab}" data-jsel="${sel}">${esc(msg)}</button></li>`;
+  }).join("");
+  box.innerHTML = `<div class="note warn" style="margin:0"><strong>${probs.length} issue${probs.length > 1 ? "s" : ""} to fix before generating (click any to jump):</strong><ul class="conflict-list">${items}</ul></div>`;
+  box.querySelectorAll("[data-jtab]").forEach(b => {
+    b.onclick = () => jumpToTab(b.dataset.jtab, b.dataset.jsel);
+  });
+}
+
+function renderSubstituteTool() {
+  const ctrl = el("subToolControls"), res = el("subToolResult");
+  if (!ctrl || !res) return;
+  if (!S.teachers.length) { ctrl.innerHTML = ""; res.innerHTML = ""; return; }
+  const curT = el("subT") ? el("subT").value : S.teachers[0].id;
+  const curD = el("subD") ? +el("subD").value : 0;
+  const curP = el("subP") ? +el("subP").value : 0;
+  const sel = (id, items, val) => `<select id="${id}" style="width:auto">${items.map(o => `<option value="${o.v}"${o.v == val ? " selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
+  ctrl.innerHTML =
+    `<span style="font-size:.85rem;color:var(--ink-soft)">Absent teacher</span>` +
+    sel("subT", S.teachers.map(t => ({ v: t.id, l: t.name })), curT) +
+    `<span style="font-size:.85rem;color:var(--ink-soft)">on</span>` +
+    sel("subD", S.days.map((d, i) => ({ v: i, l: d })), curD) +
+    sel("subP", Array.from({ length: S.periods }, (_, p) => {
+      const tm = S.timings && S.timings.periods[p] ? ` (${S.timings.periods[p]})` : "";
+      return { v: p, l: `Period ${p + 1}${tm}` };
+    }), curP) +
+    `<button type="button" class="btn small" id="subFindBtn">Find free teachers</button>`;
+
+  const updateSubList = () => {
+    const tid = el("subT").value, d = +el("subD").value, p = +el("subP").value;
+    if (!RESULT) {
+      res.innerHTML = `<p class="hint" style="margin:0">Generate a timetable first to check who is free at ${esc(S.days[d])} P${p + 1}.</p>`;
+      return;
+    }
+    const R = RESULT;
+    const free = [];
+    S.teachers.forEach((t, ti) => {
+      if (t.id === tid) return;
+      if (Array.isArray(t.unavail) && t.unavail.includes(d + "_" + p)) return;
+      let busy = false;
+      for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { busy = true; break; }
+      if (busy) return;
+      let dayLoad = 0;
+      for (let pp = 0; pp < R.P; pp++) {
+        for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, pp)] === ti) { dayLoad++; break; }
+      }
+      free.push({ t, dayLoad });
+    });
+    if (!free.length) {
+      res.innerHTML = `<div class="note warn" style="margin:0">No teachers are free and available at ${esc(S.days[d])} P${p + 1}.</div>`;
+      return;
+    }
+    free.sort((a, b) => a.dayLoad - b.dayLoad);
+    res.innerHTML = `<div class="chips">${free.map(x => `<span class="chip">${esc(x.t.name)}${x.t.subject ? " (" + esc(x.t.subject) + ")" : ""} · ${x.dayLoad}/${x.t.maxPerDay} today</span>`).join("")}</div>`;
+  };
+
+  el("subFindBtn").onclick = updateSubList;
+  el("subT").onchange = updateSubList;
+  el("subD").onchange = updateSubList;
+  el("subP").onchange = updateSubList;
+  updateSubList();
+}
+
 function renderSummary() {
   const hard = 5 + (S.opts.noP123 ? 1 : 0);
   const soft = S.opts.fairAll ? 1 : 0;
@@ -1750,6 +2335,36 @@ function renderSummary() {
   el("summaryCard").innerHTML = `<h4>Scheduling summary</h4><div class="summary-grid">${
     items.map(([n, l]) => `<div class="summary-item"><span class="n">${n}</span><span class="l">${esc(l)}</span></div>`).join("")
   }</div>`;
+  renderPreGenChecklist();
+  renderSubstituteTool();
+  renderPdfMeta();
+}
+
+function renderPdfMeta() {
+  const box = el("pdfMetaUI");
+  if (!box) return;
+  if (!S.pdfMeta) normalise();
+  const fields = [
+    ["institution", "Institution name", "e.g. Newman College"],
+    ["department", "Department", "e.g. Dept. of Botany"],
+    ["academicYear", "Academic year", "e.g. 2026–2027"],
+    ["semester", "Semester", "e.g. Semester 1"],
+    ["classTeacher", "Class teacher (optional)", "e.g. Dr. Anju T.R"],
+    ["hodSign", "HOD signature label", "Head of Department"],
+    ["principalSign", "Principal signature label", "Principal"]
+  ];
+  box.innerHTML = fields.map(([k, lbl, ph]) => `
+    <label style="display:flex;flex-direction:column;gap:3px;font-size:.78rem;color:var(--ink-soft)">
+      ${esc(lbl)}
+      <input type="text" data-pmeta="${k}" value="${esc(S.pdfMeta[k] || "")}" placeholder="${esc(ph)}" style="font-size:.82rem;padding:4px 7px">
+    </label>
+  `).join("");
+  box.querySelectorAll("[data-pmeta]").forEach(inp => {
+    inp.oninput = () => {
+      S.pdfMeta[inp.dataset.pmeta] = inp.value;
+      save();
+    };
+  });
 }
 document.querySelectorAll("#viewToggle button").forEach(b => {
   b.onclick = () => {
@@ -1969,10 +2584,12 @@ function buildCsvText() {
   const short = !!S.opts.shortForms;
   const showSubj = S.opts.showSubject !== undefined ? !!S.opts.showSubject : true;
   const label = t => short ? (t.code || t.name) : t.name;
+  const times = (S.timings && S.timings.periods) || [];
+  const pCols = Array.from({ length: R.P }, (_, p) => `"Period ${p + 1}${times[p] ? " (" + times[p] + ")" : ""}"`);
   if (VIEW === "class") {
     R.classes.forEach((c, ci) => {
       lines.push(c.name);
-      lines.push(["Day"].concat(Array.from({ length: R.P }, (_, p) => "Period " + (p + 1))).join(","));
+      lines.push(["Day"].concat(pCols).join(","));
       R.days.forEach((day, d) => {
         const row = [day];
         for (let p = 0; p < R.P; p++) {
@@ -1987,7 +2604,7 @@ function buildCsvText() {
   } else if (VIEW === "teacher") {
     R.teachers.forEach((t, ti) => {
       lines.push(t.name + (t.code ? " (" + t.code + ")" : ""));
-      lines.push(["Day"].concat(Array.from({ length: R.P }, (_, p) => "Period " + (p + 1))).join(","));
+      lines.push(["Day"].concat(pCols).join(","));
       R.days.forEach((day, d) => {
         const row = [day];
         for (let p = 0; p < R.P; p++) {
@@ -2002,7 +2619,7 @@ function buildCsvText() {
   } else {
     R.days.forEach((day, d) => {
       lines.push(day);
-      lines.push(["Teacher"].concat(Array.from({ length: R.P }, (_, p) => "Period " + (p + 1))).join(","));
+      lines.push(["Teacher"].concat(pCols).join(","));
       R.teachers.forEach((t, ti) => {
         const row = [label(t)];
         for (let p = 0; p < R.P; p++) {
@@ -2037,20 +2654,26 @@ function hslToRgb(h, s, l) {
   return [Math.round(255 * f(0)), Math.round(255 * f(8)), Math.round(255 * f(4))];
 }
 
-function buildPdfBlob() {
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
-  const R = RESULT;
-  const marginX = 34, marginY = 40;
-  const pageW = doc.internal.pageSize.getWidth();
-  const pageH = doc.internal.pageSize.getHeight();
-  const dayColW = 70;
-  const tableW = pageW - marginX * 2 - dayColW;
-  const colW = tableW / R.P;
+function buildClashSet(R) {
   const clashSet = new Set();
   R.clashes.forEach(x => {
-    if (x.type === "clash" || (x.p !== undefined && !x.type)) {
+    if (x.type === "clash" || x.type === "unavail" || (x.p !== undefined && !x.type)) {
       clashSet.add(x.t + ":" + x.d + ":" + x.p);
+    } else if (x.type === "room") {
+      for (let ci = 0; ci < R.C; ci++) {
+        const t = R.grid[R.idx(ci, x.d, x.p)];
+        if (t >= 0) clashSet.add(t + ":" + x.d + ":" + x.p);
+      }
+    } else if (x.type === "consec") {
+      for (let p = x.p; p < x.p + x.got; p++) {
+        const t = R.grid[R.idx(x.ci, x.d, p)];
+        if (t >= 0) clashSet.add(t + ":" + x.d + ":" + p);
+      }
+    } else if (x.type === "repeatSubj") {
+      for (let p = 0; p < R.P; p++) {
+        const t = R.grid[R.idx(x.ci, x.d, p)];
+        if (t >= 0 && subjectOf(S.teachers[t]) === x.subj) clashSet.add(t + ":" + x.d + ":" + p);
+      }
     } else if (x.type === "p123") {
       clashSet.add(x.t + ":" + x.d + ":0");
       clashSet.add(x.t + ":" + x.d + ":1");
@@ -2066,7 +2689,7 @@ function buildPdfBlob() {
         }
       }
     } else if (x.type === "maxRun") {
-      let run = 0, runCells = [];
+      let runCells = [];
       for (let p = 0; p < R.P; p++) {
         let teaches = false;
         for (let ci = 0; ci < R.C; ci++) {
@@ -2075,82 +2698,129 @@ function buildPdfBlob() {
         if (teaches) {
           runCells.push(p);
         } else {
-          if (runCells.length > x.limit) {
-            runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
-          }
+          if (runCells.length > x.limit) runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
           runCells = [];
         }
       }
-      if (runCells.length > x.limit) {
-        runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
-      }
+      if (runCells.length > x.limit) runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
     }
   });
+  return clashSet;
+}
+
+function buildPdfBlob() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const R = RESULT;
+  const marginX = 34, marginY = 40;
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const dayColW = 70;
+  const tableW = pageW - marginX * 2 - dayColW;
+  const colW = tableW / R.P;
+  const clashSet = buildClashSet(R);
   const short = !!S.opts.shortForms;
   const showSubj = S.opts.showSubject !== undefined ? !!S.opts.showSubject : true;
   const label = t => short ? (t.code || t.name) : t.name;
 
-  function drawBlock(title, meta, rowLabels, cellFn, isFirst) {
-    if (!isFirst) doc.addPage();
-    const rowH = Math.min(50, (pageH - marginY * 2 - 44) / (rowLabels.length + 1));
-    doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(20);
-    doc.text(title, marginX, marginY);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(120);
-    doc.text(meta, marginX, marginY + 15);
-    let y = marginY + 30;
-    doc.setFillColor(244, 245, 242);
-    doc.rect(marginX, y, dayColW, rowH, "F");
-    doc.rect(marginX + dayColW, y, tableW, rowH, "F");
-    doc.setDrawColor(210); doc.rect(marginX, y, dayColW, rowH);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(90);
+  function drawBlock(title, meta, rowLabels, cellFn, isFirst, targetDoc = doc) {
+    if (!isFirst) targetDoc.addPage();
+    const pm = S.pdfMeta || {};
+    const hasInst = !!(pm.institution || pm.department || pm.academicYear || pm.semester);
+    const hasSigs = !!(pm.hodSign || pm.principalSign);
+    const topOff = hasInst ? 34 : 0;
+    const botOff = hasSigs ? 28 : 0;
+    const rowH = Math.min(46, (pageH - marginY * 2 - 44 - topOff - botOff) / (rowLabels.length + 1));
+
+    if (hasInst) {
+      targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(12); targetDoc.setTextColor(25);
+      if (pm.institution) targetDoc.text(pm.institution, pageW / 2, marginY - 14, { align: "center" });
+      const subParts = [pm.department, pm.academicYear, pm.semester, pm.classTeacher ? "Class Teacher: " + pm.classTeacher : ""].filter(Boolean);
+      if (subParts.length) {
+        targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(9); targetDoc.setTextColor(90);
+        targetDoc.text(subParts.join("  •  "), pageW / 2, marginY + 1, { align: "center" });
+      }
+    }
+
+    const headY = marginY + topOff;
+    targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(14); targetDoc.setTextColor(20);
+    targetDoc.text(title, marginX, headY);
+    targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(9.5); targetDoc.setTextColor(120);
+    targetDoc.text(meta, marginX, headY + 14);
+    let y = headY + 26;
+    targetDoc.setFillColor(244, 245, 242);
+    targetDoc.rect(marginX, y, dayColW, rowH, "F");
+    targetDoc.rect(marginX + dayColW, y, tableW, rowH, "F");
+    targetDoc.setDrawColor(210); targetDoc.rect(marginX, y, dayColW, rowH);
+    targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(9); targetDoc.setTextColor(90);
+    const times = (S.timings && S.timings.periods) || [];
     for (let p = 0; p < R.P; p++) {
       const cx = marginX + dayColW + p * colW;
-      doc.rect(cx, y, colW, rowH);
-      doc.text("P" + (p + 1), cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
+      targetDoc.rect(cx, y, colW, rowH);
+      if (times[p]) {
+        targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(9); targetDoc.setTextColor(80);
+        targetDoc.text("P" + (p + 1), cx + colW / 2, y + rowH / 2 - 2, { align: "center" });
+        targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(7); targetDoc.setTextColor(120);
+        targetDoc.text(times[p], cx + colW / 2, y + rowH / 2 + 9, { align: "center" });
+      } else {
+        targetDoc.text("P" + (p + 1), cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
+      }
     }
     y += rowH;
     rowLabels.forEach((rowLabel, ri) => {
-      doc.setDrawColor(210); doc.setLineWidth(0.6);
-      doc.rect(marginX, y, dayColW, rowH);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(30);
-      doc.text(doc.splitTextToSize(String(rowLabel), dayColW - 12), marginX + 7, y + rowH / 2 + 3);
+      targetDoc.setDrawColor(210); targetDoc.setLineWidth(0.6);
+      targetDoc.rect(marginX, y, dayColW, rowH);
+      targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(10); targetDoc.setTextColor(30);
+      targetDoc.text(targetDoc.splitTextToSize(String(rowLabel), dayColW - 12), marginX + 7, y + rowH / 2 + 3);
       for (let p = 0; p < R.P; p++) {
         const cx = marginX + dayColW + p * colW;
         const info = cellFn(ri, p) || {};
         if (info.fill) {
-          doc.setFillColor(...info.fill);
-          doc.rect(cx, y, colW, rowH, "F");
+          targetDoc.setFillColor(...info.fill);
+          targetDoc.rect(cx, y, colW, rowH, "F");
         } else {
-          doc.setFillColor(236, 238, 233);
-          doc.rect(cx, y, colW, rowH, "F");
+          targetDoc.setFillColor(236, 238, 233);
+          targetDoc.rect(cx, y, colW, rowH, "F");
         }
-        doc.setDrawColor(info.clash ? 200 : 210, info.clash ? 60 : 210, info.clash ? 60 : 210);
-        doc.setLineWidth(info.clash ? 1.1 : 0.6);
-        doc.rect(cx, y, colW, rowH);
+        targetDoc.setDrawColor(info.clash ? 200 : 210, info.clash ? 60 : 210, info.clash ? 60 : 210);
+        targetDoc.setLineWidth(info.clash ? 1.1 : 0.6);
+        targetDoc.rect(cx, y, colW, rowH);
         if (info.pinned) {
-          doc.setDrawColor(31, 107, 99); doc.setLineWidth(1.3);
-          doc.rect(cx + 1.2, y + 1.2, colW - 2.4, rowH - 2.4);
+          targetDoc.setDrawColor(31, 107, 99); targetDoc.setLineWidth(1.3);
+          targetDoc.rect(cx + 1.2, y + 1.2, colW - 2.4, rowH - 2.4);
         }
-        doc.setLineWidth(0.6); doc.setDrawColor(210);
+        targetDoc.setLineWidth(0.6); targetDoc.setDrawColor(210);
         if (info.main) {
-          doc.setFont("helvetica", "bold"); doc.setFontSize(9);
-          if (info.textColor) doc.setTextColor(...info.textColor);
-          else doc.setTextColor(30);
-          const mainLines = doc.splitTextToSize(info.main, colW - 8);
-          doc.text(mainLines, cx + colW / 2, y + (info.sub ? rowH / 2 - 3 : rowH / 2 + 3), { align: "center" });
+          targetDoc.setFont("helvetica", "bold"); targetDoc.setFontSize(9);
+          if (info.textColor) targetDoc.setTextColor(...info.textColor);
+          else targetDoc.setTextColor(30);
+          const mainLines = targetDoc.splitTextToSize(info.main, colW - 8);
+          targetDoc.text(mainLines, cx + colW / 2, y + (info.sub ? rowH / 2 - 3 : rowH / 2 + 3), { align: "center" });
           if (info.sub) {
-            doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
-            if (info.subColor) doc.setTextColor(...info.subColor);
-            else doc.setTextColor(100);
-            doc.text(doc.splitTextToSize(info.sub, colW - 8), cx + colW / 2, y + rowH / 2 + 11, { align: "center" });
+            targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(7.5);
+            if (info.subColor) targetDoc.setTextColor(...info.subColor);
+            else targetDoc.setTextColor(100);
+            targetDoc.text(targetDoc.splitTextToSize(info.sub, colW - 8), cx + colW / 2, y + rowH / 2 + 11, { align: "center" });
           }
         } else {
-          doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(150);
-          doc.text("free", cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
+          targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(8); targetDoc.setTextColor(150);
+          targetDoc.text("free", cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
         }
       }
       y += rowH;
     });
+    if (hasSigs) {
+      const sigY = pageH - marginY + 8;
+      targetDoc.setFont("helvetica", "normal"); targetDoc.setFontSize(9); targetDoc.setTextColor(70);
+      if (pm.hodSign) {
+        targetDoc.line(marginX, sigY - 12, marginX + 140, sigY - 12);
+        targetDoc.text(pm.hodSign, marginX, sigY);
+      }
+      if (pm.principalSign) {
+        targetDoc.line(pageW - marginX - 140, sigY - 12, pageW - marginX, sigY - 12);
+        targetDoc.text(pm.principalSign, pageW - marginX, sigY, { align: "right" });
+      }
+    }
   }
 
   if (VIEW === "class") {
@@ -2226,6 +2896,267 @@ function buildPdfBlob() {
     }, false);
   }
   return doc.output("blob");
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 600);
+}
+
+function buildZipBlob(files) {
+  // Pure-JS Store (method 0) ZIP builder with CRC32 — zero external dependencies
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[i] = c >>> 0;
+  }
+  const crc32 = buf => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const enc = new TextEncoder();
+  const locals = [], centrals = [];
+  let offset = 0;
+  files.forEach(f => {
+    const nameBytes = enc.encode(f.name);
+    const data = f.data;
+    const crc = crc32(data);
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+    locals.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centrals.push(ch);
+    offset += lh.length + data.length;
+  });
+  const cdSize = centrals.reduce((a, b) => a + b.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  return new Blob([...locals, ...centrals, eocd], { type: "application/zip" });
+}
+
+function buildXlsxBlob() {
+  const R = RESULT;
+  const wb = XLSX.utils.book_new();
+  const short = !!S.opts.shortForms;
+  const showSubj = S.opts.showSubject !== undefined ? !!S.opts.showSubject : true;
+  const label = t => short ? (t.code || t.name) : t.name;
+  const times = (S.timings && S.timings.periods) || [];
+  const pHeads = Array.from({ length: R.P }, (_, p) => `Period ${p + 1}${times[p] ? " (" + times[p] + ")" : ""}`);
+
+  R.classes.forEach((c, ci) => {
+    const aoa = [["Day", ...pHeads]];
+    R.days.forEach((day, d) => {
+      const row = [day];
+      for (let p = 0; p < R.P; p++) {
+        const t = R.grid[R.idx(ci, d, p)];
+        const T = t >= 0 ? R.teachers[t] : null;
+        row.push(T ? ((showSubj && T.subject) ? T.subject + " / " + label(T) : label(T)) : "");
+      }
+      aoa.push(row);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    XLSX.utils.book_append_sheet(wb, ws, c.name.replace(/[\\/?*[\]]/g, "_").slice(0, 31));
+  });
+
+  const tAoa = [["Teacher", "Day", ...pHeads]];
+  R.teachers.forEach((t, ti) => {
+    R.days.forEach((day, d) => {
+      const row = [t.name, day];
+      for (let p = 0; p < R.P; p++) {
+        let found = -1;
+        for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { found = ci; break; }
+        row.push(found >= 0 ? R.classes[found].name : "free");
+      }
+      tAoa.push(row);
+    });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(tAoa), "Teachers");
+
+  if (R.workloadStats && R.workloadStats.length) {
+    const wAoa = [["Teacher", "Weekly Hours", "Free Periods", "Longest Continuous Run", "Gaps"]];
+    R.workloadStats.forEach(w => wAoa.push([w.name, w.load, w.free, w.longestRun, w.gaps]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(wAoa), "Workload Report");
+  }
+  const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+function buildIcsText(ti) {
+  const R = RESULT;
+  const t = R.teachers[ti];
+  const times = (S.timings && S.timings.periods) || [];
+  const parseTime = (str, p) => {
+    const m = (str || "").match(/(\d{1,2}):(\d{2})\s*[–\-]\s*(\d{1,2}):(\d{2})/);
+    if (m) {
+      let sh = +m[1], sm = +m[2], eh = +m[3], em = +m[4];
+      if (sh < 8) sh += 12;
+      if (eh < 8 || eh < sh) eh += 12;
+      return [String(sh).padStart(2, "0") + String(sm).padStart(2, "0") + "00", String(eh).padStart(2, "0") + String(em).padStart(2, "0") + "00"];
+    }
+    const sh = 9 + p;
+    return [String(sh).padStart(2, "0") + "0000", String(sh).padStart(2, "0") + "5000"];
+  };
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const fmtDate = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Department Timetable Builder//EN"];
+  for (let d = 0; d < R.D; d++) {
+    const dt = new Date(monday);
+    dt.setDate(monday.getDate() + d);
+    const dateStr = fmtDate(dt);
+    for (let p = 0; p < R.P; p++) {
+      let found = -1;
+      for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { found = ci; break; }
+      if (found < 0) continue;
+      const [st, et] = parseTime(times[p], p);
+      lines.push("BEGIN:VEVENT");
+      lines.push(`UID:tt-${ti}-${d}-${p}@timetable`);
+      lines.push(`DTSTART:${dateStr}T${st}`);
+      lines.push(`DTEND:${dateStr}T${et}`);
+      lines.push("RRULE:FREQ=WEEKLY;COUNT=16");
+      lines.push(`SUMMARY:${R.classes[found].name}${t.subject ? " - " + t.subject : ""}`);
+      if (R.classes[found].room) lines.push(`LOCATION:${R.classes[found].room}`);
+      lines.push("END:VEVENT");
+    }
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
+}
+
+if (el("zipTeachersBtn")) {
+  el("zipTeachersBtn").onclick = async () => {
+    if (!RESULT) { el("progress").textContent = "Generate a timetable first."; return; }
+    if (!window.jspdf) { el("progress").textContent = "PDF library didn't load — check your connection and retry."; return; }
+    el("progress").textContent = "Building teacher PDFs ZIP…";
+    const origView = VIEW;
+    const files = [];
+    for (let ti = 0; ti < RESULT.T; ti++) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+      const prevTeachers = RESULT.teachers;
+      const t = prevTeachers[ti];
+      const singleRes = { ...RESULT, teachers: [t] };
+      // Temporarily render single teacher PDF
+      const R = RESULT;
+      const pageW = doc.internal.pageSize.getWidth(), pageH = doc.internal.pageSize.getHeight();
+      const marginX = 34, marginY = 40, dayColW = 70, tableW = pageW - marginX * 2 - dayColW, colW = tableW / R.P;
+      const pm = S.pdfMeta || {};
+      const hasInst = !!(pm.institution || pm.department || pm.academicYear || pm.semester);
+      const topOff = hasInst ? 34 : 0;
+      const rowH = Math.min(46, (pageH - marginY * 2 - 44 - topOff - 28) / (R.days.length + 1));
+      if (hasInst) {
+        doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(25);
+        if (pm.institution) doc.text(pm.institution, pageW / 2, marginY - 14, { align: "center" });
+        const sub = [pm.department, pm.academicYear, pm.semester].filter(Boolean);
+        if (sub.length) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(90); doc.text(sub.join("  •  "), pageW / 2, marginY + 1, { align: "center" }); }
+      }
+      let total = 0;
+      for (let d = 0; d < R.D; d++) for (let p = 0; p < R.P; p++) for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) total++;
+      const headY = marginY + topOff;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(20);
+      doc.text(`${t.name}${t.code ? " (" + t.code + ")" : ""}`, marginX, headY);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(120);
+      doc.text(`${t.subject ? t.subject + " · " : ""}${total} hours a week`, marginX, headY + 14);
+      let y = headY + 26;
+      doc.setFillColor(244, 245, 242); doc.rect(marginX, y, dayColW + tableW, rowH, "F");
+      doc.setDrawColor(210); doc.rect(marginX, y, dayColW, rowH);
+      const times = (S.timings && S.timings.periods) || [];
+      for (let p = 0; p < R.P; p++) {
+        const cx = marginX + dayColW + p * colW;
+        doc.rect(cx, y, colW, rowH);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(80);
+        doc.text("P" + (p + 1), cx + colW / 2, y + (times[p] ? rowH / 2 - 2 : rowH / 2 + 3), { align: "center" });
+        if (times[p]) { doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(120); doc.text(times[p], cx + colW / 2, y + rowH / 2 + 9, { align: "center" }); }
+      }
+      y += rowH;
+      R.days.forEach((day, d) => {
+        doc.setDrawColor(210); doc.rect(marginX, y, dayColW, rowH);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(30);
+        doc.text(day, marginX + 7, y + rowH / 2 + 3);
+        for (let p = 0; p < R.P; p++) {
+          const cx = marginX + dayColW + p * colW;
+          let found = -1;
+          for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { found = ci; break; }
+          if (found >= 0) {
+            doc.setFillColor(...hslToRgb(t.hue, 42, 92)); doc.rect(cx, y, colW, rowH, "F");
+            doc.setDrawColor(210); doc.rect(cx, y, colW, rowH);
+            doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...hslToRgb(t.hue, 55, 26));
+            doc.text(R.classes[found].name, cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
+          } else {
+            doc.setFillColor(236, 238, 233); doc.rect(cx, y, colW, rowH, "F");
+            doc.setDrawColor(210); doc.rect(cx, y, colW, rowH);
+            doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(150);
+            doc.text("free", cx + colW / 2, y + rowH / 2 + 3, { align: "center" });
+          }
+        }
+        y += rowH;
+      });
+      const bytes = new Uint8Array(doc.output("arraybuffer"));
+      const safeName = (t.code || t.name).replace(/[^a-zA-Z0-9_-]/g, "_");
+      files.push({ name: `${safeName}-timetable.pdf`, data: bytes });
+    }
+    const zipBlob = buildZipBlob(files);
+    triggerBlobDownload(zipBlob, "all-teachers-timetables.zip");
+    el("progress").textContent = `Downloaded ${files.length} teacher PDFs in ZIP.`;
+  };
+}
+
+if (el("xlsxBtn")) {
+  el("xlsxBtn").onclick = () => {
+    if (!RESULT) { el("progress").textContent = "Generate a timetable first."; return; }
+    if (!window.XLSX) { el("progress").textContent = "Excel library didn't load — check your connection and retry."; return; }
+    const blob = buildXlsxBlob();
+    triggerBlobDownload(blob, "timetable.xlsx");
+    el("progress").textContent = "Excel (.xlsx) downloaded.";
+  };
+}
+
+if (el("icsBtn")) {
+  el("icsBtn").onclick = () => {
+    if (!RESULT) { el("progress").textContent = "Generate a timetable first."; return; }
+    const enc = new TextEncoder();
+    const files = RESULT.teachers.map((t, ti) => ({
+      name: `${(t.code || t.name).replace(/[^a-zA-Z0-9_-]/g, "_")}.ics`,
+      data: enc.encode(buildIcsText(ti))
+    }));
+    if (files.length === 1) {
+      triggerBlobDownload(new Blob([files[0].data], { type: "text/calendar" }), files[0].name);
+    } else {
+      triggerBlobDownload(buildZipBlob(files), "teachers-calendars-ics.zip");
+    }
+    el("progress").textContent = "Calendar (.ics) downloaded.";
+  };
 }
 
 el("printBtn").onclick = () => { if (RESULT) window.print(); else el("progress").textContent = "Generate a timetable first."; };
@@ -2350,6 +3281,61 @@ function buildSolver() {
   });
   const classPeriodCnt = new Int16Array(T * P);
   const W_DIVERSE = 60;
+  const W_AVOID_LAST = 150;
+
+  // Teacher unavailability
+  const unavail = new Uint8Array(T * D * P);
+  S.teachers.forEach((t, ti) => {
+    (t.unavail || []).forEach(k => {
+      const [d, p] = k.split("_").map(Number);
+      if (d >= 0 && d < D && p >= 0 && p < P) unavail[(ti * D + d) * P + p] = 1;
+    });
+  });
+
+  // Subjects & per-class subject rules
+  const subjMap = {};
+  const subjNames = [];
+  const tSubj = new Int16Array(T);
+  S.teachers.forEach((t, ti) => {
+    const s = subjectOf(t);
+    if (subjMap[s] === undefined) { subjMap[s] = subjNames.length; subjNames.push(s); }
+    tSubj[ti] = subjMap[s];
+  });
+  const S_cnt = Math.max(1, subjNames.length);
+  const subjCnt = new Int16Array(S_cnt);
+  const classNoRepeat = new Uint8Array(C);
+  const csConsec = new Int16Array(C * S_cnt).fill(1);
+  const csAvoidLast = new Uint8Array(C * S_cnt);
+  let hasAnyConsec = false, hasAnyAvoidLast = false;
+  S.classes.forEach((c, ci) => {
+    if (c.noRepeatSubject) classNoRepeat[ci] = 1;
+    Object.keys(c.subjectRules || {}).forEach(s => {
+      const si = subjMap[s];
+      if (si === undefined) return;
+      const r = c.subjectRules[s];
+      if (r.consec > 1) { csConsec[ci * S_cnt + si] = Math.min(P, r.consec); hasAnyConsec = true; }
+      if (r.avoidLast) { csAvoidLast[ci * S_cnt + si] = 1; hasAnyAvoidLast = true; }
+    });
+  });
+
+  // Rooms per class/subject
+  const roomMap = {};
+  const roomNames = [];
+  const slotRoom = new Int16Array(C * T).fill(-1);
+  S.classes.forEach((c, ci) => {
+    const defRoom = (c.room || "").trim();
+    S.teachers.forEach((t, ti) => {
+      const s = subjectOf(t);
+      const sr = c.subjectRules && c.subjectRules[s];
+      const rName = (sr && sr.room ? sr.room.trim() : "") || defRoom;
+      if (rName) {
+        if (roomMap[rName] === undefined) { roomMap[rName] = roomNames.length; roomNames.push(rName); }
+        slotRoom[ci * T + ti] = roomMap[rName];
+      }
+    });
+  });
+  const R_cnt = roomNames.length;
+  const roomOcc = new Uint16Array(Math.max(1, R_cnt) * D * P);
 
   const lessons = S.classes.map((c, ci) => {
     const arr = [];
@@ -2375,13 +3361,64 @@ function buildSolver() {
         const i = idx(ci, d, p);
         if (locked[i]) g[i] = pinTeacher[i];
       }
-      const arr = shuffle(lessons[ci].slice());
-      let k = 0;
+      const arr = lessons[ci].slice();
+      const daySlotsLeft = new Int16Array(D);
       for (let d = 0; d < D; d++) {
-        const open = shuffle(allowed[ci][d].filter(p => !locked[idx(ci, d, p)]));
         let pinnedToday = 0;
         for (let p = 0; p < P; p++) if (locked[idx(ci, d, p)]) pinnedToday++;
-        const n = Math.min(perDay[ci][d] - pinnedToday, open.length);
+        daySlotsLeft[d] = Math.max(0, perDay[ci][d] - pinnedToday);
+      }
+      if (hasAnyConsec) {
+        const singles = [];
+        const chunks = [];
+        const byT = {};
+        arr.forEach(ti => {
+          const req = csConsec[ci * S_cnt + tSubj[ti]];
+          if (req > 1) {
+            if (!byT[ti]) byT[ti] = [];
+            byT[ti].push(ti);
+          } else singles.push(ti);
+        });
+        Object.keys(byT).forEach(k => {
+          const list = byT[k];
+          const req = csConsec[ci * S_cnt + tSubj[+k]];
+          while (list.length >= req) chunks.push(list.splice(0, req));
+          while (list.length) singles.push(list.pop());
+        });
+        shuffle(chunks);
+        chunks.forEach(chunk => {
+          const req = chunk.length;
+          const days = shuffle(Array.from({ length: D }, (_, d) => d));
+          let placed = false;
+          for (let di = 0; di < days.length && !placed; di++) {
+            const d = days[di];
+            if (daySlotsLeft[d] < req) continue;
+            const allowSet = new Set(allowed[ci][d]);
+            const starts = [];
+            for (let p = 0; p <= P - req; p++) {
+              let ok = true;
+              for (let q = 0; q < req; q++) {
+                if (!allowSet.has(p + q) || locked[idx(ci, d, p + q)] || g[idx(ci, d, p + q)] >= 0) { ok = false; break; }
+              }
+              if (ok) starts.push(p);
+            }
+            if (starts.length) {
+              const p0 = starts[rnd(starts.length)];
+              for (let q = 0; q < req; q++) g[idx(ci, d, p0 + q)] = chunk[q];
+              daySlotsLeft[d] -= req;
+              placed = true;
+            }
+          }
+          if (!placed) chunk.forEach(ti => singles.push(ti));
+        });
+        arr.length = 0;
+        singles.forEach(ti => arr.push(ti));
+      }
+      shuffle(arr);
+      let k = 0;
+      for (let d = 0; d < D; d++) {
+        const open = shuffle(allowed[ci][d].filter(p => !locked[idx(ci, d, p)] && g[idx(ci, d, p)] < 0));
+        const n = Math.min(daySlotsLeft[d], open.length);
         for (let j = 0; j < n && k < arr.length; j++) g[idx(ci, d, open[j])] = arr[k++];
       }
     }
@@ -2394,8 +3431,31 @@ function buildSolver() {
       const t = g[idx(ci, d, p)];
       if (t >= 0) occ[(t * D + d) * P + p]++;
     }
-    // 1. Double bookings
-    for (let i = 0; i < occ.length; i++) { const v = occ[i]; if (v > 1) c += (v - 1) * W_CLASH; }
+    // 1. Double bookings & teacher unavailability
+    for (let i = 0; i < occ.length; i++) {
+      const v = occ[i];
+      if (v > 1) c += (v - 1) * W_CLASH;
+      if (v > 0 && unavail[i]) c += v * W_STRICT;
+    }
+
+    // 1b. Room/lab clashes
+    if (R_cnt > 0) {
+      roomOcc.fill(0);
+      for (let ci = 0; ci < C; ci++) {
+        const cBase = ci * T;
+        for (let d = 0; d < D; d++) for (let p = 0; p < P; p++) {
+          const t = g[idx(ci, d, p)];
+          if (t >= 0) {
+            const rm = slotRoom[cBase + t];
+            if (rm >= 0) roomOcc[(rm * D + d) * P + p]++;
+          }
+        }
+      }
+      for (let i = 0; i < roomOcc.length; i++) {
+        const v = roomOcc[i];
+        if (v > 1) c += (v - 1) * W_CLASH;
+      }
+    }
 
     // 2. Strict daily min/max & strict no P1, P2 and P3
     for (let t = 0; t < T; t++) {
@@ -2430,13 +3490,18 @@ function buildSolver() {
       }
     }
 
-    // 3. Strict max in one class per day (with per-teacher exceptions)
+    // 3. Strict max in one class per day (with per-teacher exceptions) & subject rules
     for (let ci = 0; ci < C; ci++) {
+      const noRep = classNoRepeat[ci];
       for (let d = 0; d < D; d++) {
         cnt.fill(0);
+        if (noRep) subjCnt.fill(0);
         for (let p = 0; p < P; p++) {
           const t = g[idx(ci, d, p)];
-          if (t >= 0) cnt[t]++;
+          if (t >= 0) {
+            cnt[t]++;
+            if (noRep) subjCnt[tSubj[t]]++;
+          }
         }
         for (let t = 0; t < T; t++) {
           const n = cnt[t];
@@ -2444,6 +3509,39 @@ function buildSolver() {
           if (n > limit) {
             c += (n - limit) * W_STRICT;
           }
+        }
+        if (noRep) {
+          for (let si = 0; si < S_cnt; si++) {
+            const req = csConsec[ci * S_cnt + si];
+            if (req <= 1) {
+              if (subjCnt[si] > 1) c += (subjCnt[si] - 1) * W_STRICT;
+            } else if (subjCnt[si] > 0) {
+              let blocks = 0;
+              for (let p = 0; p < P; p++) {
+                const t = g[idx(ci, d, p)];
+                if (t >= 0 && tSubj[t] === si && (p === 0 || g[idx(ci, d, p - 1)] < 0 || tSubj[g[idx(ci, d, p - 1)]] !== si)) blocks++;
+              }
+              if (blocks > 1) c += (blocks - 1) * W_STRICT;
+            }
+          }
+        }
+        if (hasAnyConsec) {
+          let p = 0;
+          while (p < P) {
+            const t = g[idx(ci, d, p)];
+            if (t < 0) { p++; continue; }
+            const si = tSubj[t];
+            let q = p + 1;
+            while (q < P && g[idx(ci, d, q)] >= 0 && tSubj[g[idx(ci, d, q)]] === si) q++;
+            const req = csConsec[ci * S_cnt + si];
+            const runLen = q - p;
+            if (req > 1 && runLen < req) c += runLen * W_STRICT;
+            p = q;
+          }
+        }
+        if (hasAnyAvoidLast) {
+          const lastT = g[idx(ci, d, P - 1)];
+          if (lastT >= 0 && csAvoidLast[ci * S_cnt + tSubj[lastT]]) c += W_AVOID_LAST;
         }
       }
     }
@@ -2530,22 +3628,78 @@ function buildSolver() {
       const t = g[idx(ci, d, p)];
       if (t >= 0) occ[(t * D + d) * P + p]++;
     }
-    // Double bookings
-    for (let t = 0; t < T; t++) for (let d = 0; d < D; d++) for (let p = 0; p < P; p++)
-      if (occ[(t * D + d) * P + p] > 1) bad.push({ type: "clash", t, d, p });
+    // Double bookings & unavailability
+    for (let t = 0; t < T; t++) for (let d = 0; d < D; d++) for (let p = 0; p < P; p++) {
+      const v = occ[(t * D + d) * P + p];
+      if (v > 1) bad.push({ type: "clash", t, d, p });
+      if (v > 0 && unavail[(t * D + d) * P + p]) bad.push({ type: "unavail", t, d, p });
+    }
 
-    // Strict max in class per day (with per-teacher exceptions)
+    // Room clashes
+    if (R_cnt > 0) {
+      roomOcc.fill(0);
+      for (let ci = 0; ci < C; ci++) {
+        const cBase = ci * T;
+        for (let d = 0; d < D; d++) for (let p = 0; p < P; p++) {
+          const t = g[idx(ci, d, p)];
+          if (t >= 0) {
+            const rm = slotRoom[cBase + t];
+            if (rm >= 0) roomOcc[(rm * D + d) * P + p]++;
+          }
+        }
+      }
+      for (let r = 0; r < R_cnt; r++) for (let d = 0; d < D; d++) for (let p = 0; p < P; p++) {
+        if (roomOcc[(r * D + d) * P + p] > 1) bad.push({ type: "room", r, roomName: roomNames[r], d, p });
+      }
+    }
+
+    // Strict max in class per day (with per-teacher exceptions) & subject rules
     for (let ci = 0; ci < C; ci++) {
+      const noRep = classNoRepeat[ci];
       for (let d = 0; d < D; d++) {
         cnt.fill(0);
+        if (noRep) subjCnt.fill(0);
         for (let p = 0; p < P; p++) {
           const t = g[idx(ci, d, p)];
-          if (t >= 0) cnt[t]++;
+          if (t >= 0) {
+            cnt[t]++;
+            if (noRep) subjCnt[tSubj[t]]++;
+          }
         }
         for (let t = 0; t < T; t++) {
           const limit = maxTC[t * C + ci];
           if (cnt[t] > limit) {
             bad.push({ type: "classMax", t, ci, d, count: cnt[t], limit });
+          }
+        }
+        if (noRep) {
+          for (let si = 0; si < S_cnt; si++) {
+            const req = csConsec[ci * S_cnt + si];
+            if (req <= 1) {
+              if (subjCnt[si] > 1) bad.push({ type: "repeatSubj", ci, d, subj: subjNames[si], count: subjCnt[si] });
+            } else if (subjCnt[si] > 0) {
+              let blocks = 0;
+              for (let p = 0; p < P; p++) {
+                const t = g[idx(ci, d, p)];
+                if (t >= 0 && tSubj[t] === si && (p === 0 || g[idx(ci, d, p - 1)] < 0 || tSubj[g[idx(ci, d, p - 1)]] !== si)) blocks++;
+              }
+              if (blocks > 1) bad.push({ type: "repeatSubj", ci, d, subj: subjNames[si], count: blocks });
+            }
+          }
+        }
+        if (hasAnyConsec) {
+          let p = 0;
+          while (p < P) {
+            const t = g[idx(ci, d, p)];
+            if (t < 0) { p++; continue; }
+            const si = tSubj[t];
+            let q = p + 1;
+            while (q < P && g[idx(ci, d, q)] >= 0 && tSubj[g[idx(ci, d, q)]] === si) q++;
+            const req = csConsec[ci * S_cnt + si];
+            if (req > 1 && (q - p) < req) {
+              bad.push({ type: "consec", ci, d, p, subj: subjNames[si], req, got: q - p });
+            }
+            p = q;
           }
         }
       }
@@ -2591,7 +3745,101 @@ function buildSolver() {
     return bad;
   }
 
-  return { D, P, C, T, idx, init, cost, neighbour, clashList, tLoad, tFloor, tCeil, tcFloor, tcCeil, classTeachers, size: C * D * P };
+  function teacherGaps(g) {
+    let gaps = 0;
+    for (let t = 0; t < T; t++) {
+      for (let d = 0; d < D; d++) {
+        let first = -1, last = -1, taught = 0;
+        for (let p = 0; p < P; p++) {
+          let has = false;
+          for (let ci = 0; ci < C; ci++) if (g[idx(ci, d, p)] === t) { has = true; break; }
+          if (has) { if (first < 0) first = p; last = p; taught++; }
+        }
+        if (taught > 1) gaps += (last - first + 1 - taught);
+      }
+    }
+    return gaps;
+  }
+
+  return { D, P, C, T, idx, init, cost, neighbour, clashList, teacherGaps, tLoad, tFloor, tCeil, tcFloor, tcCeil, classTeachers, slotRoom, roomNames, size: C * D * P };
+}
+
+function buildResultObj(sv, grid, score) {
+  const clashes = sv.clashList(grid);
+  const periodStats = [];
+  let balancedCount = 0;
+  for (let t = 0; t < sv.T; t++) {
+    const counts = new Array(sv.P).fill(0);
+    for (let d = 0; d < sv.D; d++) {
+      for (let p = 0; p < sv.P; p++) {
+        let taught = false;
+        for (let ci = 0; ci < sv.C; ci++) {
+          if (grid[sv.idx(ci, d, p)] === t) { taught = true; break; }
+        }
+        if (taught) counts[p]++;
+      }
+    }
+    const load = sv.tLoad[t];
+    const low = sv.tFloor[t];
+    const high = sv.tCeil[t];
+    const isBalanced = counts.every(c => c >= low && c <= high);
+    if (isBalanced) balancedCount++;
+    periodStats.push({ t, name: S.teachers[t].name, code: S.teachers[t].code, load, low, high, counts, isBalanced });
+  }
+  let totalAssignments = 0, diverseAssignments = 0;
+  for (let ci = 0; ci < sv.C; ci++) {
+    const tList = sv.classTeachers[ci];
+    for (let k = 0; k < tList.length; k++) {
+      const t = tList[k];
+      totalAssignments++;
+      const low = sv.tcFloor[t * sv.C + ci];
+      const high = sv.tcCeil[t * sv.C + ci];
+      let ok = true;
+      for (let p = 0; p < sv.P; p++) {
+        let cnt = 0;
+        for (let d = 0; d < sv.D; d++) {
+          if (grid[sv.idx(ci, d, p)] === t) cnt++;
+        }
+        if (cnt < low || cnt > high) { ok = false; break; }
+      }
+      if (ok) diverseAssignments++;
+    }
+  }
+  const teacherGaps = sv.teacherGaps(grid);
+  const workloadStats = [];
+  for (let t = 0; t < sv.T; t++) {
+    let load = 0, longestRun = 0, gaps = 0;
+    for (let d = 0; d < sv.D; d++) {
+      let run = 0, first = -1, last = -1, dayLoad = 0;
+      for (let p = 0; p < sv.P; p++) {
+        let teaches = false;
+        for (let ci = 0; ci < sv.C; ci++) if (grid[sv.idx(ci, d, p)] === t) { teaches = true; break; }
+        if (teaches) {
+          load++; dayLoad++; run++;
+          if (run > longestRun) longestRun = run;
+          if (first < 0) first = p;
+          last = p;
+        } else {
+          run = 0;
+        }
+      }
+      if (dayLoad > 1) gaps += (last - first + 1 - dayLoad);
+    }
+    workloadStats.push({
+      t, name: S.teachers[t].name, code: S.teachers[t].code,
+      load, free: sv.D * sv.P - load, longestRun, gaps
+    });
+  }
+  return {
+    grid, D: sv.D, P: sv.P, C: sv.C, T: sv.T, idx: sv.idx,
+    days: S.days.slice(), periods: S.periods,
+    classes: S.classes.map(c => ({ name: c.name, room: c.room || "" })),
+    teachers: S.teachers.map((t, i) => ({ name: t.name, code: t.code, subject: t.subject, hue: hueFor(i) })),
+    clashes, score,
+    periodStats, balancedCount,
+    totalAssignments, diverseAssignments,
+    teacherGaps, workloadStats
+  };
 }
 
 function generate() {
@@ -2605,17 +3853,20 @@ function generate() {
   el("genBtn").disabled = true;
   el("barWrap").style.display = "block";
   el("resultNotes").innerHTML = "";
+  if (el("altPicker")) el("altPicker").style.display = "none";
 
   const sv = buildSolver();
   const budget = [0, 45000, 250000, 500000][S.opts.effort] || 250000;
-  const restarts = [0, 3, 6, 8][S.opts.effort] || 6;
+  const restartsPerAlt = [0, 1, 2, 3][S.opts.effort] || 2;
+  const numAlts = 3;
+  const totalRestarts = numAlts * restartsPerAlt;
   const g = new Int16Array(sv.size);
-  let best = null, bestCost = Infinity;
-  let r = 0, i = 0, cur = 0, temp = 0;
+  const altBest = Array.from({ length: numAlts }, () => ({ grid: null, cost: Infinity }));
+  let alt = 0, rInAlt = 0, i = 0, cur = 0, temp = 0;
 
   const startRun = () => {
     sv.init(g); cur = sv.cost(g); i = 0; temp = 5.5;
-    if (cur < bestCost) { bestCost = cur; best = g.slice(); }
+    if (cur < altBest[alt].cost) { altBest[alt].cost = cur; altBest[alt].grid = g.slice(); }
   };
   startRun();
 
@@ -2630,16 +3881,28 @@ function generate() {
       const d = nc - cur;
       if (d <= 0 || Math.random() < Math.exp(-d / temp)) {
         cur = nc;
-        if (cur < bestCost) { bestCost = cur; best = g.slice(); if (bestCost === 0) { i = budget; r = restarts; } }
+        if (cur < altBest[alt].cost) {
+          altBest[alt].cost = cur;
+          altBest[alt].grid = g.slice();
+          if (cur === 0) { i = budget; rInAlt = restartsPerAlt; }
+        }
       } else {
         const t = g[mv[0]]; g[mv[0]] = g[mv[1]]; g[mv[1]] = t;
       }
     }
-    const done = (r * budget + i) / (restarts * budget);
+    const completedRestarts = alt * restartsPerAlt + rInAlt;
+    const done = (completedRestarts * budget + i) / (totalRestarts * budget);
     el("bar").style.width = Math.min(100, done * 100).toFixed(1) + "%";
-    el("progress").textContent = `Searching… best score ${bestCost}`;
-    if (i >= budget) { r++; if (r < restarts) startRun(); }
-    if (r >= restarts) return finish();
+    el("progress").textContent = `Generating option ${alt + 1} of ${numAlts}… best score ${altBest[alt].cost}`;
+    if (i >= budget) {
+      rInAlt++;
+      if (rInAlt >= restartsPerAlt) {
+        alt++;
+        rInAlt = 0;
+      }
+      if (alt < numAlts) startRun();
+    }
+    if (alt >= numAlts) return finish();
     setTimeout(chunk, 0);
   }
 
@@ -2648,56 +3911,11 @@ function generate() {
     running = false;
     el("genBtn").disabled = false;
     el("barWrap").style.display = "none";
-    el("progress").textContent = `Built in ${secs}s.`;
-    const clashes = sv.clashList(best);
-    const periodStats = [];
-    let balancedCount = 0;
-    for (let t = 0; t < sv.T; t++) {
-      const counts = new Array(sv.P).fill(0);
-      for (let d = 0; d < sv.D; d++) {
-        for (let p = 0; p < sv.P; p++) {
-          let taught = false;
-          for (let ci = 0; ci < sv.C; ci++) {
-            if (best[sv.idx(ci, d, p)] === t) { taught = true; break; }
-          }
-          if (taught) counts[p]++;
-        }
-      }
-      const load = sv.tLoad[t];
-      const low = sv.tFloor[t];
-      const high = sv.tCeil[t];
-      const isBalanced = counts.every(c => c >= low && c <= high);
-      if (isBalanced) balancedCount++;
-      periodStats.push({ t, name: S.teachers[t].name, code: S.teachers[t].code, load, low, high, counts, isBalanced });
-    }
-    let totalAssignments = 0, diverseAssignments = 0;
-    for (let ci = 0; ci < sv.C; ci++) {
-      const tList = sv.classTeachers[ci];
-      for (let k = 0; k < tList.length; k++) {
-        const t = tList[k];
-        totalAssignments++;
-        const low = sv.tcFloor[t * sv.C + ci];
-        const high = sv.tcCeil[t * sv.C + ci];
-        let ok = true;
-        for (let p = 0; p < sv.P; p++) {
-          let cnt = 0;
-          for (let d = 0; d < sv.D; d++) {
-            if (best[sv.idx(ci, d, p)] === t) cnt++;
-          }
-          if (cnt < low || cnt > high) { ok = false; break; }
-        }
-        if (ok) diverseAssignments++;
-      }
-    }
-    RESULT = {
-      grid: best, D: sv.D, P: sv.P, C: sv.C, T: sv.T, idx: sv.idx,
-      days: S.days.slice(), periods: S.periods,
-      classes: S.classes.map(c => ({ name: c.name })),
-      teachers: S.teachers.map((t, i) => ({ name: t.name, code: t.code, subject: t.subject, hue: hueFor(i) })),
-      clashes, score: bestCost,
-      periodStats, balancedCount,
-      totalAssignments, diverseAssignments
-    };
+    el("progress").textContent = `Built 3 options in ${secs}s.`;
+    ALTERNATIVES = altBest.map(ab => buildResultObj(sv, ab.grid, ab.cost));
+    ALTERNATIVES.sort((a, b) => (a.clashes.length - b.clashes.length) || (a.score - b.score) || (a.teacherGaps - b.teacherGaps));
+    ACTIVE_ALT = 0;
+    RESULT = ALTERNATIVES[0];
     el("viewToggle").style.display = "flex";
     renderResult();
   }
@@ -2708,8 +3926,20 @@ el("genBtn").onclick = generate;
 /* ---------------------------------------------------------------- result UI */
 function describeClashes(R) {
   return R.clashes.map(item => {
-    const T = R.teachers[item.t];
+    if (item.type === "room") {
+      return `Room "${esc(item.roomName)}" is double-booked on ${esc(R.days[item.d])}, Period ${item.p + 1}.`;
+    }
+    if (item.type === "repeatSubj") {
+      return `${esc(R.classes[item.ci].name)} has ${esc(item.subj)} ${item.count} times on ${esc(R.days[item.d])} (rule: no subject more than once per day).`;
+    }
+    if (item.type === "consec") {
+      return `${esc(R.classes[item.ci].name)} (${esc(item.subj)}) on ${esc(R.days[item.d])} P${item.p + 1} has ${item.got} consecutive period(s), needs ${item.req}.`;
+    }
+    const T = R.teachers[item.t] || { name: "A teacher" };
     const tLabel = esc(T.name) + (T.code ? " (" + esc(T.code) + ")" : "");
+    if (item.type === "unavail") {
+      return `${tLabel} is scheduled on ${esc(R.days[item.d])}, Period ${item.p + 1} (marked unavailable).`;
+    }
     if (item.type === "clash" || (item.p !== undefined && !item.type)) {
       const classesHere = [];
       for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, item.d, item.p)] === item.t) classesHere.push(R.classes[ci].name);
@@ -2734,22 +3964,93 @@ function describeClashes(R) {
   });
 }
 
+function diagnoseFailure(R) {
+  const types = new Set(R.clashes.map(x => x.type || "clash"));
+  const reasons = [];
+  const fixes = [];
+
+  if (types.has("unavail")) {
+    const tSet = [...new Set(R.clashes.filter(x => x.type === "unavail").map(x => x.t))];
+    tSet.forEach(ti => {
+      const t = S.teachers[ti];
+      if (!t) return;
+      const load = teacherLoad(t);
+      const off = (t.unavail || []).length;
+      reasons.push(`${esc(t.name)} has ${load} assigned hours with ${off} unavailable slot(s), leaving too little flexibility.`);
+    });
+    fixes.push("Remove 1–2 unavailable slots for the affected teacher(s) or reduce their assigned hours.");
+  }
+  if (types.has("room")) {
+    const rooms = [...new Set(R.clashes.filter(x => x.type === "room").map(x => x.roomName))];
+    reasons.push(`Shared room/lab (${rooms.map(esc).join(", ")}) is over-demanded in the same period.`);
+    fixes.push("Assign an alternate room for one of the classes or stagger their fixed periods.");
+  }
+  if (types.has("consec")) {
+    reasons.push("Consecutive lab period blocks couldn't fit without breaking daily limits or teacher availability.");
+    fixes.push("Increase 'Max/t/day' or 'Max continuous hours' for classes with multi-period labs, or clear conflicting locked hours.");
+  }
+  if (types.has("classMax")) {
+    const cSet = [...new Set(R.clashes.filter(x => x.type === "classMax").map(x => x.ci))];
+    cSet.forEach(ci => {
+      const c = S.classes[ci];
+      if (c) reasons.push(`${esc(c.name)} has a strict Max/t/day limit of ${c.maxTeacherDay || 2}, which is too tight for its allocated hours.`);
+    });
+    fixes.push("Add a Teacher Exception in Classes (e.g. allow max 2 hrs/day for a high-load teacher) or raise the class's Max/t/day.");
+  }
+  if (types.has("p123") || types.has("maxRun") || types.has("dayMax") || types.has("dayMin")) {
+    reasons.push("Teacher daily bounds (no P1+P2+P3, max continuous hours, or daily min/max) leave too few valid daily patterns.");
+    fixes.push("Raise Optimization level to Strong, relax 'No P1+P2+P3' or 'Max continuous hours' by 1, or set Min hours/day to 0.");
+  }
+  if (types.has("clash") && !reasons.length) {
+    reasons.push("Multiple teachers/classes are competing for the same periods (likely due to fixed class periods or locked hours).");
+    fixes.push("Raise Optimization level to Strong and regenerate, or unlock a few pinned hours.");
+  }
+  return { reasons: reasons.slice(0, 3), fixes: fixes.slice(0, 3) };
+}
+
+function renderAltPicker() {
+  const box = el("altPicker");
+  if (!box) return;
+  if (!ALTERNATIVES || ALTERNATIVES.length <= 1) { box.style.display = "none"; return; }
+  box.style.display = "grid";
+  box.innerHTML = ALTERNATIVES.map((alt, k) => {
+    const active = k === ACTIVE_ALT;
+    const clashTxt = alt.clashes.length === 0 ? "All strict rules satisfied" : `${alt.clashes.length} conflict${alt.clashes.length > 1 ? "s" : ""}`;
+    const balTxt = `${alt.balancedCount}/${alt.T} balanced`;
+    const gapTxt = `${alt.teacherGaps} teacher gap${alt.teacherGaps === 1 ? "" : "s"}`;
+    return `<button type="button" class="alt-card" data-alt="${k}" aria-pressed="${active}">
+      <div class="alt-title"><span>Option ${k + 1}</span>${k === 0 ? `<span class="alt-badge">Recommended</span>` : ""}</div>
+      <div class="alt-meta">${esc(clashTxt)} &bull; ${esc(balTxt)} &bull; ${esc(gapTxt)}</div>
+    </button>`;
+  }).join("");
+  box.querySelectorAll("[data-alt]").forEach(btn => {
+    btn.onclick = () => {
+      ACTIVE_ALT = +btn.dataset.alt;
+      RESULT = ALTERNATIVES[ACTIVE_ALT];
+      renderResult();
+    };
+  });
+}
+
 function renderResult() {
+  renderAltPicker();
   if (!RESULT) { el("output").innerHTML = `<div class="empty">No timetable yet. Press “Generate timetable”.</div>`; return; }
   const R = RESULT;
   const notes = [];
   if (R.clashes.length) {
     const shown = describeClashes(R).slice(0, 8);
     const extra = R.clashes.length - shown.length;
+    const diag = diagnoseFailure(R);
     notes.push(`<div class="note bad">
       <strong>${R.clashes.length} unresolved strict conflict${R.clashes.length > 1 ? "s" : ""}.</strong>
-      <p style="margin:4px 0 0;font-weight:400">Strict rules (double booking, max hours per class/day, daily min/max, max continuous hours, or P1+P2+P3) were violated — outlined in red below.</p>
+      <p style="margin:4px 0 0;font-weight:400">Strict rules were violated — outlined in red below.</p>
       <ul class="conflict-list">${shown.map(x => "<li>" + x + "</li>").join("")}</ul>
       ${extra > 0 ? `<p class="conflict-more">+ ${extra} more</p>` : ""}
-      <p style="margin:8px 0 0;font-weight:400"><strong>To resolve:</strong> generate again (the search is randomized), raise <em>Optimization level</em> to Strong, or check if strict limits allow enough flexibility.</p>
+      ${diag.reasons.length ? `<div class="diag-box"><h4>Diagnosis</h4><ul>${diag.reasons.map(r => `<li>${r}</li>`).join("")}</ul></div>` : ""}
+      ${diag.fixes.length ? `<div class="diag-box"><h4>Suggested fixes</h4><ul>${diag.fixes.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>` : ""}
     </div>`);
   } else {
-    notes.push(`<div class="note ok">All strict constraints satisfied! No double bookings, no continuous hours exceeded, no P1+P2+P3 classes, daily hours within strict bounds, and exact class hours on every day.</div>`);
+    notes.push(`<div class="note ok">All strict constraints satisfied! No double bookings, no unavailability conflicts, no room clashes, and exact class hours on every day.</div>`);
   }
   if (R.periodStats && R.periodStats.length) {
     const summaryText = `${R.balancedCount} of ${R.teachers.length} teachers perfectly balanced`;
@@ -2791,54 +4092,36 @@ function renderResult() {
       </div>
     </div>`);
   }
+  if (R.workloadStats && R.workloadStats.length) {
+    const wRows = R.workloadStats.map(w => `<tr>
+      <td style="text-align:left;font-weight:600">${esc(w.name)}${w.code ? " (" + esc(w.code) + ")" : ""}</td>
+      <td>${w.load}</td>
+      <td>${w.free}</td>
+      <td>${w.longestRun}</td>
+      <td>${w.gaps}</td>
+    </tr>`).join("");
+    notes.push(`<details class="balance-card" style="margin-top:0">
+      <summary style="cursor:pointer;font-weight:650;font-size:.9rem">Teacher workload report (${R.workloadStats.length} teachers)</summary>
+      <div class="scroll" style="margin-top:8px">
+        <table class="balance-tt">
+          <thead><tr><th style="text-align:left">Teacher</th><th>Weekly hrs</th><th>Free periods</th><th>Longest run</th><th>Gaps</th></tr></thead>
+          <tbody>${wRows}</tbody>
+        </table>
+      </div>
+    </details>`);
+  }
   el("resultNotes").innerHTML = notes.join("");
   if (VIEW === "master") {
     el("resultNotes").innerHTML += `<div class="note ok" style="margin-top:8px">One table per day, every teacher as a row — read down a column to see who's teaching what in a given period.</div>`;
   }
 
-  const clashSet = new Set();
-  R.clashes.forEach(x => {
-    if (x.type === "clash" || (x.p !== undefined && !x.type)) {
-      clashSet.add(x.t + ":" + x.d + ":" + x.p);
-    } else if (x.type === "p123") {
-      clashSet.add(x.t + ":" + x.d + ":0");
-      clashSet.add(x.t + ":" + x.d + ":1");
-      clashSet.add(x.t + ":" + x.d + ":2");
-    } else if (x.type === "classMax") {
-      for (let p = 0; p < R.P; p++) {
-        if (R.grid[R.idx(x.ci, x.d, p)] === x.t) clashSet.add(x.t + ":" + x.d + ":" + p);
-      }
-    } else if (x.type === "dayMax" || x.type === "dayMin") {
-      for (let p = 0; p < R.P; p++) {
-        for (let ci = 0; ci < R.C; ci++) {
-          if (R.grid[R.idx(ci, x.d, p)] === x.t) clashSet.add(x.t + ":" + x.d + ":" + p);
-        }
-      }
-    } else if (x.type === "maxRun") {
-      let run = 0, runCells = [];
-      for (let p = 0; p < R.P; p++) {
-        let teaches = false;
-        for (let ci = 0; ci < R.C; ci++) {
-          if (R.grid[R.idx(ci, x.d, p)] === x.t) { teaches = true; break; }
-        }
-        if (teaches) {
-          runCells.push(p);
-        } else {
-          if (runCells.length > x.limit) {
-            runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
-          }
-          runCells = [];
-        }
-      }
-      if (runCells.length > x.limit) {
-        runCells.forEach(pSlot => clashSet.add(x.t + ":" + x.d + ":" + pSlot));
-      }
-    }
-  });
+  const clashSet = buildClashSet(R);
   const out = [];
   const short = !!S.opts.shortForms;
   const showSubj = S.opts.showSubject !== undefined ? !!S.opts.showSubject : true;
   const label = t => short ? (t.code || t.name) : t.name;
+  const brkMap = {};
+  (S.timings && S.timings.breaks || []).forEach(b => { brkMap[b.afterPeriod - 1] = b.label; });
 
   if (VIEW === "class") {
     R.classes.forEach((c, ci) => {
@@ -2848,18 +4131,23 @@ function renderResult() {
         const cells = [];
         for (let p = 0; p < R.P; p++) {
           const t = R.grid[R.idx(ci, d, p)];
-          if (t < 0) { cells.push(`<td><span class="free-mark">&mdash;</span></td>`); continue; }
-          total++;
-          const T = R.teachers[t];
-          const bad = clashSet.has(t + ":" + d + ":" + p) ? " clash" : "";
-          const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
-          const main = (showSubj && T.subject) ? T.subject : label(T);
-          const sub = (showSubj && T.subject) ? label(T) : null;
-          cells.push(`<td class="slot pick-cell${bad}${pinned}" data-pin="${ci}_${d}_${p}" style="--h:${T.hue}" title="${esc(T.name)} — click to lock or unlock this hour"><div class="slot-main">${esc(main)}</div>${sub ? `<div class="slot-sub">${esc(sub)}</div>` : ""}</td>`);
+          if (t < 0) {
+            cells.push(`<td draggable="true" data-cell="${ci}_${d}_${p}" title="Drop a lesson here to move it"><span class="free-mark">&mdash;</span></td>`);
+          } else {
+            total++;
+            const T = R.teachers[t];
+            const bad = clashSet.has(t + ":" + d + ":" + p) ? " clash" : "";
+            const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
+            const main = (showSubj && T.subject) ? T.subject : label(T);
+            const sub = (showSubj && T.subject) ? label(T) : null;
+            cells.push(`<td class="slot pick-cell${bad}${pinned}" draggable="true" data-cell="${ci}_${d}_${p}" data-pin="${ci}_${d}_${p}" style="--h:${T.hue}" title="${esc(T.name)} — click to lock/unlock, drag to swap"><div class="slot-main">${esc(main)}</div>${sub ? `<div class="slot-sub">${esc(sub)}</div>` : ""}</td>`);
+          }
+          if (brkMap[p]) cells.push(`<td class="break-col"></td>`);
         }
-        return `<tr><th class="day">${esc(day)}</th>${cells.join("")}</tr>`;
+        return `<tr data-day-row="${d}"><th class="day">${esc(day)}</th>${cells.join("")}</tr>`;
       }).join("");
-      out.push(block(c.name, total + " hours", rows));
+      const meta = (c.room ? c.room + " · " : "") + total + " hours";
+      out.push(block(c.name, meta, rows));
     });
   } else if (VIEW === "teacher") {
     R.teachers.forEach((t, ti) => {
@@ -2869,14 +4157,17 @@ function renderResult() {
         for (let p = 0; p < R.P; p++) {
           let found = -1;
           for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { found = ci; break; }
-          if (found < 0) { cells.push(`<td><span class="free-mark">free</span></td>`); continue; }
-          total++;
-          const bad = clashSet.has(ti + ":" + d + ":" + p) ? " clash" : "";
-          const cid = S.classes[found] ? S.classes[found].id : null;
-          const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
-          cells.push(`<td class="slot${bad}${pinned}" style="--h:${t.hue}"><div class="slot-main">${esc(R.classes[found].name)}</div></td>`);
+          if (found < 0) cells.push(`<td><span class="free-mark">free</span></td>`);
+          else {
+            total++;
+            const bad = clashSet.has(ti + ":" + d + ":" + p) ? " clash" : "";
+            const cid = S.classes[found] ? S.classes[found].id : null;
+            const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
+            cells.push(`<td class="slot${bad}${pinned}" style="--h:${t.hue}"><div class="slot-main">${esc(R.classes[found].name)}</div></td>`);
+          }
+          if (brkMap[p]) cells.push(`<td class="break-col"></td>`);
         }
-        return `<tr><th class="day">${esc(day)}</th>${cells.join("")}</tr>`;
+        return `<tr data-day-row="${d}"><th class="day">${esc(day)}</th>${cells.join("")}</tr>`;
       }).join("");
       const subjStr = (showSubj && t.subject) ? t.subject + " · " : "";
       out.push(block(`${t.name}${t.code ? " (" + t.code + ")" : ""}`, subjStr + total + " hours", rows));
@@ -2888,27 +4179,183 @@ function renderResult() {
         for (let p = 0; p < R.P; p++) {
           let found = -1;
           for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { found = ci; break; }
-          if (found < 0) { cells.push(`<td><span class="free-mark">free</span></td>`); continue; }
-          const bad = clashSet.has(ti + ":" + d + ":" + p) ? " clash" : "";
-          const cid = S.classes[found] ? S.classes[found].id : null;
-          const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
-          cells.push(`<td class="slot${bad}${pinned}" style="--h:${t.hue}"><div class="slot-main">${esc(R.classes[found].name)}</div></td>`);
+          if (found < 0) cells.push(`<td><span class="free-mark">free</span></td>`);
+          else {
+            const bad = clashSet.has(ti + ":" + d + ":" + p) ? " clash" : "";
+            const cid = S.classes[found] ? S.classes[found].id : null;
+            const pinned = cid && S.pins[pinKey(cid, d, p)] ? " pinned" : "";
+            cells.push(`<td class="slot${bad}${pinned}" style="--h:${t.hue}"><div class="slot-main">${esc(R.classes[found].name)}</div></td>`);
+          }
+          if (brkMap[p]) cells.push(`<td class="break-col"></td>`);
         }
         return `<tr><th class="day" title="${esc(t.name)}">${esc(label(t))}</th>${cells.join("")}</tr>`;
       }).join("");
       out.push(block(day, R.teachers.length + " teachers", rows));
     });
   }
-  el("output").innerHTML = out.join("");
+  const dayFilterBar = VIEW !== "master"
+    ? `<div class="mobile-day-bar noprint"><label class="inline">Day view <select id="mobileDaySel" style="width:auto"><option value="-1">All days</option>${R.days.map((d, i) => `<option value="${i}">${esc(d)}</option>`).join("")}</select></label></div>`
+    : "";
+  el("output").innerHTML = dayFilterBar + out.join("");
+  if (el("mobileDaySel")) {
+    el("mobileDaySel").onchange = e => {
+      const selD = +e.target.value;
+      el("output").querySelectorAll(".grid-tt").forEach(tbl => {
+        tbl.classList.toggle("mobile-day-mode", selD >= 0);
+        tbl.querySelectorAll("tr[data-day-row]").forEach(tr => {
+          tr.classList.toggle("day-hidden", selD >= 0 && +tr.dataset.dayRow !== selD);
+        });
+      });
+    };
+  }
+  updateUndoBtns();
+  renderSubstituteTool();
 }
 
 function block(title, meta, rows) {
-  const heads = Array.from({ length: RESULT.P }, (_, p) => `<th>Period ${p + 1}</th>`).join("");
+  const times = (S.timings && S.timings.periods) || [];
+  const brkMap = {};
+  (S.timings && S.timings.breaks || []).forEach(b => { brkMap[b.afterPeriod - 1] = b.label; });
+  const heads = [];
+  for (let p = 0; p < RESULT.P; p++) {
+    const tm = times[p] ? `<div class="p-time">${esc(times[p])}</div>` : "";
+    heads.push(`<th>Period ${p + 1}${tm}</th>`);
+    if (brkMap[p]) heads.push(`<th class="break-col">${esc(brkMap[p])}</th>`);
+  }
   return `<div class="tt-block">
     <div class="tt-head"><h3>${esc(title)}</h3><span>${esc(meta)}</span></div>
-    <div class="scroll"><table class="grid-tt"><thead><tr><th class="day"></th>${heads}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="scroll"><table class="grid-tt"><thead><tr><th class="day"></th>${heads.join("")}</tr></thead><tbody>${rows}</tbody></table></div>
   </div>`;
 }
+
+const LS_NAMED_KEY = "tt.builder.named.v1";
+const I18N = {
+  en: {
+    appTitle: "Department timetable builder",
+    appSub: "Set up your classes and teachers, enter how many hours each teacher takes in each class, and generate a clash-free timetable.",
+    tab1: "1. Classes & teachers",
+    tab2: "2. Teaching hours",
+    tab3: "3. Timetable"
+  },
+  ml: {
+    appTitle: "ഡിപ്പാർട്ട്മെന്റ് ടൈംടേബിൾ ബിൽഡർ",
+    appSub: "ക്ലാസുകളും അധ്യാപകരും മണിക്കൂറുകളും നൽകി ക്ലാഷ് ഇല്ലാത്ത ടൈംടേബിൾ തയ്യാറാക്കുക.",
+    tab1: "1. ക്ലാസുകളും അധ്യാപകരും",
+    tab2: "2. അധ്യാപന മണിക്കൂറുകൾ",
+    tab3: "3. ടൈംടേബിൾ"
+  }
+};
+let CUR_LANG = "en";
+
+function applyLang(lang) {
+  CUR_LANG = lang === "ml" ? "ml" : "en";
+  try { localStorage.setItem("tt.builder.lang", CUR_LANG); } catch (e) {}
+  const dict = I18N[CUR_LANG];
+  document.querySelectorAll("[data-i18n]").forEach(node => {
+    const k = node.dataset.i18n;
+    if (dict[k]) node.textContent = dict[k];
+  });
+  if (el("langToggleBtn")) el("langToggleBtn").textContent = CUR_LANG === "ml" ? "EN" : "ML";
+}
+
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  if (typeof document !== "undefined" && document.documentElement && document.documentElement.dataset) {
+    document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  }
+  try { localStorage.setItem("tt.builder.theme", isDark ? "dark" : "light"); } catch (e) {}
+  if (el("themeToggleBtn")) el("themeToggleBtn").textContent = isDark ? "☀️ Light" : "🌙 Dark";
+}
+
+function initThemeAndLang() {
+  try {
+    const savedTheme = localStorage.getItem("tt.builder.theme");
+    if (savedTheme) applyTheme(savedTheme);
+    const savedLang = localStorage.getItem("tt.builder.lang");
+    if (savedLang) applyLang(savedLang);
+  } catch (e) {}
+}
+
+function getNamedSaves() {
+  try { return JSON.parse(localStorage.getItem(LS_NAMED_KEY) || "[]"); } catch (e) { return []; }
+}
+
+function renderNamedSavesList() {
+  const list = el("namedSavesList");
+  if (!list) return;
+  const items = getNamedSaves();
+  if (!items.length) {
+    list.innerHTML = `<p class="hint" style="margin:6px">No named timetables saved yet.</p>`;
+    return;
+  }
+  list.innerHTML = items.map((item, idx) => `
+    <div class="dept-row">
+      <div><strong>${esc(item.name)}</strong><div style="font-size:.75rem;color:var(--ink-soft)">${esc(item.savedAt || "")}</div></div>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn small primary" data-ns-load="${idx}">Load</button>
+        <button type="button" class="del" data-ns-del="${idx}" title="Delete">&times;</button>
+      </div>
+    </div>
+  `).join("");
+  list.querySelectorAll("[data-ns-load]").forEach(b => {
+    b.onclick = () => {
+      const it = getNamedSaves()[+b.dataset.nsLoad];
+      if (it && adopt(it.state)) {
+        renderAll(); save();
+        if (el("namedSavesModal") && typeof el("namedSavesModal").close === "function") el("namedSavesModal").close();
+        showToast(`Loaded "${it.name}"`, "success");
+      }
+    };
+  });
+  list.querySelectorAll("[data-ns-del]").forEach(b => {
+    b.onclick = () => {
+      const arr = getNamedSaves();
+      arr.splice(+b.dataset.nsDel, 1);
+      try { localStorage.setItem(LS_NAMED_KEY, JSON.stringify(arr)); } catch (e) {}
+      renderNamedSavesList();
+    };
+  });
+}
+
+if (el("themeToggleBtn")) el("themeToggleBtn").onclick = () => {
+  const cur = (document.documentElement.dataset && document.documentElement.dataset.theme === "dark") ? "dark" : "light";
+  applyTheme(cur === "dark" ? "light" : "dark");
+};
+if (el("langToggleBtn")) el("langToggleBtn").onclick = () => applyLang(CUR_LANG === "en" ? "ml" : "en");
+if (el("restoreKeepBtn")) el("restoreKeepBtn").onclick = () => { if (el("restoreBanner")) el("restoreBanner").style.display = "none"; };
+if (el("restoreFreshBtn")) el("restoreFreshBtn").onclick = () => {
+  if (el("restoreBanner")) el("restoreBanner").style.display = "none";
+  S = exampleState(); normalise(); RESULT = null; ALTERNATIVES = [];
+  try { localStorage.removeItem(LS_KEY); localStorage.removeItem(LS_TIME_KEY); } catch (e) {}
+  renderAll(); renderResult(); stamp("Started fresh");
+};
+if (el("namedSavesBtn")) el("namedSavesBtn").onclick = () => {
+  renderNamedSavesList();
+  const m = el("namedSavesModal");
+  if (m && typeof m.showModal === "function") m.showModal();
+};
+if (el("namedSavesClose")) el("namedSavesClose").onclick = () => {
+  const m = el("namedSavesModal");
+  if (m && typeof m.close === "function") m.close();
+};
+if (el("namedSaveAddBtn")) el("namedSaveAddBtn").onclick = () => {
+  const name = (el("namedSaveInput").value || "").trim() || ("Timetable " + formatSaveTime());
+  const arr = getNamedSaves();
+  arr.unshift({ name, savedAt: formatSaveTime(), state: JSON.parse(JSON.stringify(S)) });
+  try { localStorage.setItem(LS_NAMED_KEY, JSON.stringify(arr.slice(0, 20))); } catch (e) {}
+  el("namedSaveInput").value = "";
+  renderNamedSavesList();
+  showToast(`Saved "${name}"`, "success");
+};
+
+// Keyboard navigation for tabs (Left / Right arrows)
+const tabBtns = Array.from(document.querySelectorAll("nav.tabs button"));
+tabBtns.forEach((b, idx) => {
+  b.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { e.preventDefault(); const n = tabBtns[(idx + 1) % tabBtns.length]; n.focus(); n.click(); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); const n = tabBtns[(idx - 1 + tabBtns.length) % tabBtns.length]; n.focus(); n.click(); }
+  });
+});
 
 renderResult();
 boot();
