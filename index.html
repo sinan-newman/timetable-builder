@@ -333,6 +333,7 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
     <div class="top-buttons">
       <button type="button" class="btn small" id="themeToggleBtn" title="Toggle light/dark mode">🌙 Dark</button>
       <button type="button" class="btn small" id="langToggleBtn" title="Switch English / Malayalam labels">ML</button>
+      <button type="button" class="btn small" id="authBtn" title="Sign in with email to save teachers, timetables, and substitutions">👤 Sign in</button>
       <button type="button" class="btn small" id="namedSavesBtn" title="Save or load named timetables (e.g. Sem 4 - 2026)">📚 Saved</button>
       <button type="button" class="btn small" id="saveSetupBtn" title="Save setup to browser storage so you can safely return later">💾 Save setup</button>
       <button type="button" class="btn small primary" id="shareLinkBtn" title="Share current setup with colleagues via link">🔗 Share link</button>
@@ -513,6 +514,8 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
 
     <div class="row" style="margin-top:14px">
       <button class="btn primary" id="genBtn">Generate timetable</button>
+      <button class="btn" id="saveGenTtBtn" title="Save the generated timetable to your account so you can load it later for substitutions">📌 Save timetable</button>
+      <button class="btn" id="addBlankTtBtn" title="Add an empty timetable grid to fill manually and make substitutions">+ Add blank timetable</button>
       <button class="btn" id="pdfBtn">Download PDF</button>
       <button class="btn" id="zipTeachersBtn" title="Download one PDF per teacher inside a ZIP file">All teachers (ZIP)</button>
       <button class="btn" id="xlsxBtn">Download Excel (.xlsx)</button>
@@ -520,6 +523,7 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
       <button class="btn" id="icsBtn" title="Download calendar (.ics) for a teacher">Calendar (.ics)</button>
       <button class="btn" id="printBtn">Print</button>
     </div>
+    <div id="savedGenTtBar" style="margin-top:10px"></div>
     <div class="bar" id="barWrap" style="display:none"><i id="bar"></i></div>
     <div class="progress-text" id="progress"></div>
   </div>
@@ -532,10 +536,11 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
   </div>
 
   <div class="card noprint" id="subToolCard">
-    <h2>Find substitute</h2>
-    <p class="hint">Pick an absent teacher, day, and period to list teachers who are free and available then.</p>
+    <h2>Find substitute &amp; make substitution</h2>
+    <p class="hint">Pick an absent teacher and day (and optionally a period) to see free teachers and assign a substitute directly into the timetable.</p>
     <div class="row" id="subToolControls" style="gap:8px;align-items:center;flex-wrap:wrap"></div>
     <div id="subToolResult" style="margin-top:10px"></div>
+    <div id="subLogList" style="margin-top:12px"></div>
   </div>
 
   <div id="resultNotes"></div>
@@ -629,6 +634,48 @@ dialog::backdrop{background:rgba(0,0,0,0.5);backdrop-filter:blur(2px)}
     <button type="button" class="btn primary small" id="namedSaveAddBtn">Save current</button>
   </div>
   <div id="namedSavesList" style="max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px"></div>
+</dialog>
+
+<dialog id="authModal">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h3 id="authModalTitle" style="margin:0;font-size:18px">Teacher Sign In</h3>
+    <button type="button" id="authModalClose" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--ink-soft);line-height:1">&times;</button>
+  </div>
+  <div id="authSignedOutView">
+    <p class="hint" style="margin:0 0 12px 0">Sign in with your email to save and store your teachers, generated timetables, and substitution records.</p>
+    <div class="seg" id="authModeSeg" style="margin-bottom:14px">
+      <button type="button" data-auth-mode="login" aria-pressed="true">Sign in</button>
+      <button type="button" data-auth-mode="register" aria-pressed="false">Create account</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <label id="authNameWrap" style="display:none;flex-direction:column;gap:4px;font-size:.85rem;font-weight:550">
+        Your name
+        <input type="text" id="authName" placeholder="e.g. Dr. Anju T.R">
+      </label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:550">
+        Email address
+        <input type="email" id="authEmail" placeholder="teacher@college.edu" style="font:inherit;font-size:.88rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%">
+      </label>
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:550">
+        Password
+        <input type="password" id="authPassword" placeholder="At least 4 characters" style="font:inherit;font-size:.88rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%">
+      </label>
+      <div id="authError" style="font-size:.82rem;color:var(--bad);min-height:1.1em"></div>
+      <div class="row end" style="margin-top:4px">
+        <button type="button" class="btn primary" id="authSubmitBtn">Sign in</button>
+      </div>
+    </div>
+  </div>
+  <div id="authSignedInView" style="display:none">
+    <div class="note ok" style="margin-bottom:12px">
+      Signed in as <strong id="authCurrentUserLabel"></strong>
+    </div>
+    <p class="hint" style="margin:0 0 14px 0">Your teachers, timetable setups, saved generated timetables, and substitution records are automatically stored under this email account in this browser.</p>
+    <div class="row" style="justify-content:space-between">
+      <button type="button" class="btn" id="authSyncNowBtn">💾 Save current data to account</button>
+      <button type="button" class="btn" id="authSignOutBtn" style="color:var(--bad)">Sign out</button>
+    </div>
+  </div>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -1064,6 +1111,118 @@ async function ensureDownloads() {
   return downloadsCap;
 }
 
+const LS_ACCOUNTS_KEY = "tt.builder.accounts.v1";
+const LS_SESSION_KEY = "tt.builder.session.v1";
+const LS_SAVED_TT_KEY = "tt.builder.savedtt.v1";
+const LS_SUBS_KEY = "tt.builder.subs.v1";
+let CURRENT_USER = null;
+let SAVED_TIMETABLES = [];
+let SUBSTITUTIONS = [];
+
+async function hashPassword(pw) {
+  const txt = String(pw || "");
+  if (typeof crypto !== "undefined" && crypto.subtle && typeof TextEncoder !== "undefined") {
+    try {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tt_salt_" + txt));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) {}
+  }
+  let h = 2166136261;
+  for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return "fb_" + (h >>> 0).toString(16);
+}
+
+function getAccounts() {
+  try { return JSON.parse(localStorage.getItem(LS_ACCOUNTS_KEY) || "{}"); } catch (e) { return {}; }
+}
+
+function userStoreKey(email) {
+  return "tt.builder.user." + String(email || "").trim().toLowerCase();
+}
+
+function saveUserWorkspace() {
+  try {
+    localStorage.setItem(LS_SAVED_TT_KEY, JSON.stringify(SAVED_TIMETABLES));
+    localStorage.setItem(LS_SUBS_KEY, JSON.stringify(SUBSTITUTIONS));
+    if (CURRENT_USER && CURRENT_USER.email) {
+      localStorage.setItem(userStoreKey(CURRENT_USER.email), JSON.stringify({
+        state: S,
+        savedTimetables: SAVED_TIMETABLES,
+        substitutions: SUBSTITUTIONS,
+        updatedAt: formatSaveTime()
+      }));
+    }
+  } catch (e) {}
+}
+
+function loadUserWorkspace(email) {
+  try {
+    const raw = localStorage.getItem(userStoreKey(email));
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (data.state) adopt(data.state);
+    if (Array.isArray(data.savedTimetables)) SAVED_TIMETABLES = data.savedTimetables;
+    if (Array.isArray(data.substitutions)) SUBSTITUTIONS = data.substitutions;
+    return true;
+  } catch (e) { return false; }
+}
+
+function updateAuthUI() {
+  const btn = el("authBtn");
+  if (btn) {
+    btn.textContent = CURRENT_USER ? `👤 ${CURRENT_USER.email}` : "👤 Sign in";
+    btn.classList.toggle("primary", !!CURRENT_USER);
+  }
+  const outView = el("authSignedOutView"), inView = el("authSignedInView"), lbl = el("authCurrentUserLabel");
+  if (outView && inView) {
+    outView.style.display = CURRENT_USER ? "none" : "block";
+    inView.style.display = CURRENT_USER ? "block" : "none";
+  }
+  if (lbl && CURRENT_USER) lbl.textContent = `${CURRENT_USER.name ? CURRENT_USER.name + " (" + CURRENT_USER.email + ")" : CURRENT_USER.email}`;
+}
+
+async function registerAccount(name, email, password) {
+  const em = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return { ok: false, error: "Enter a valid email address." };
+  if (String(password || "").length < 4) return { ok: false, error: "Password must be at least 4 characters." };
+  const accounts = getAccounts();
+  if (accounts[em]) return { ok: false, error: "An account with this email already exists. Please sign in." };
+  const pwHash = await hashPassword(password);
+  accounts[em] = { name: String(name || "").trim() || em.split("@")[0], email: em, pwHash, createdAt: new Date().toISOString() };
+  try {
+    localStorage.setItem(LS_ACCOUNTS_KEY, JSON.stringify(accounts));
+    CURRENT_USER = { email: em, name: accounts[em].name };
+    localStorage.setItem(LS_SESSION_KEY, JSON.stringify(CURRENT_USER));
+    saveUserWorkspace();
+  } catch (e) {}
+  updateAuthUI();
+  return { ok: true };
+}
+
+async function loginAccount(email, password) {
+  const em = String(email || "").trim().toLowerCase();
+  const accounts = getAccounts();
+  const acc = accounts[em];
+  if (!acc) return { ok: false, error: "No account found for this email. Switch to 'Create account' first." };
+  const pwHash = await hashPassword(password);
+  if (acc.pwHash !== pwHash) return { ok: false, error: "Incorrect password." };
+  CURRENT_USER = { email: em, name: acc.name };
+  try { localStorage.setItem(LS_SESSION_KEY, JSON.stringify(CURRENT_USER)); } catch (e) {}
+  loadUserWorkspace(em);
+  updateAuthUI();
+  renderAll();
+  renderSavedGenTimetables();
+  renderSubstituteTool();
+  return { ok: true };
+}
+
+function logoutAccount() {
+  CURRENT_USER = null;
+  try { localStorage.removeItem(LS_SESSION_KEY); } catch (e) {}
+  updateAuthUI();
+  showToast("Signed out.");
+}
+
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -1072,7 +1231,8 @@ function save() {
     try {
       localStorage.setItem(LS_KEY, payload);
       localStorage.setItem(LS_TIME_KEY, timeStr);
-      stamp("Saved " + timeStr);
+      saveUserWorkspace();
+      stamp((CURRENT_USER ? `Saved (${CURRENT_USER.email}) ` : "Saved ") + timeStr);
     } catch (e) { /* storage off */ }
     if (db) {
       try { await db.doc("config/main").set({ payload }); stamp("Saved " + timeStr); return; }
@@ -1087,9 +1247,10 @@ function manualSave() {
   try {
     localStorage.setItem(LS_KEY, payload);
     localStorage.setItem(LS_TIME_KEY, timeStr);
+    saveUserWorkspace();
   } catch (e) { /* storage off */ }
-  stamp("Saved " + timeStr);
-  showToast("Setup saved! You can return anytime to continue.", "success");
+  stamp((CURRENT_USER ? `Saved (${CURRENT_USER.email}) ` : "Saved ") + timeStr);
+  showToast(CURRENT_USER ? `Saved to account ${CURRENT_USER.email}!` : "Setup saved! You can return anytime to continue.", "success");
 }
 
 function adopt(obj) {
@@ -1142,10 +1303,21 @@ async function boot() {
 
   if (!loadedFromShare) {
     try {
+      const sess = localStorage.getItem(LS_SESSION_KEY);
+      if (sess) {
+        const u = JSON.parse(sess);
+        if (u && u.email) { CURRENT_USER = u; loadUserWorkspace(u.email); }
+      }
+      if (!CURRENT_USER) {
+        const stRaw = localStorage.getItem(LS_SAVED_TT_KEY);
+        if (stRaw) SAVED_TIMETABLES = JSON.parse(stRaw) || [];
+        const subRaw = localStorage.getItem(LS_SUBS_KEY);
+        if (subRaw) SUBSTITUTIONS = JSON.parse(subRaw) || [];
+      }
       const raw = localStorage.getItem(LS_KEY);
       if (raw && adopt(JSON.parse(raw))) {
         const lastTime = localStorage.getItem(LS_TIME_KEY);
-        if (lastTime) stamp("Saved " + lastTime);
+        if (lastTime) stamp((CURRENT_USER ? `Saved (${CURRENT_USER.email}) ` : "Saved ") + lastTime);
         else stamp("Saved on this device");
         const banner = el("restoreBanner");
         const bText = el("restoreBannerText");
@@ -1156,9 +1328,11 @@ async function boot() {
       }
     } catch (e) { /* ignore */ }
   }
+  updateAuthUI();
   initThemeAndLang();
 
   renderAll();
+  renderSavedGenTimetables();
   if (window.claude && claude.use) {
     try {
       db = await claude.use("db");
@@ -1812,16 +1986,38 @@ function evaluateSwap(R, ci, d1, p1, d2, p2) {
 let dragSrc = null;
 
 el("output").addEventListener("click", e => {
-  const td = e.target.closest("td[data-pin]");
-  if (!td || VIEW !== "class") return;
-  const [ci, d, p] = td.dataset.pin.split("_").map(Number);
+  if (e.target.tagName && e.target.tagName.toLowerCase() === "select") return;
+  const td = e.target.closest("td[data-cell]");
+  if (!td || VIEW !== "class" || !RESULT) return;
+  const [ci, d, p] = td.dataset.cell.split("_").map(Number);
   const c = S.classes[ci]; if (!c) return;
+  const ti = RESULT.grid[RESULT.idx(ci, d, p)];
+  if (ti < 0) {
+    // Allow assigning a teacher directly to an empty cell (helpful for manual/blank timetables)
+    if (td.querySelector("select")) return;
+    const opts = `<option value="-1">— Assign teacher —</option>` +
+      S.teachers.map((t, idx) => `<option value="${idx}">${esc(t.name)}</option>`).join("");
+    td.innerHTML = `<select style="font-size:.76rem;padding:2px;width:100%">${opts}</select>`;
+    const sel = td.querySelector("select");
+    sel.focus();
+    sel.onchange = () => {
+      const val = +sel.value;
+      if (val >= 0) {
+        pushUndo();
+        RESULT.grid[RESULT.idx(ci, d, p)] = val;
+        refreshResultAfterEdit();
+        save();
+      } else {
+        renderResult();
+      }
+    };
+    sel.onblur = () => { if (+sel.value < 0) renderResult(); };
+    return;
+  }
   pushUndo();
   const k = pinKey(c.id, d, p);
   if (S.pins[k]) delete S.pins[k];
   else {
-    const ti = RESULT.grid[RESULT.idx(ci, d, p)];
-    if (ti < 0) return;
     S.pins[k] = S.teachers[ti] ? S.teachers[ti].id : null;
     if (!S.pins[k]) { delete S.pins[k]; return; }
   }
@@ -2267,51 +2463,173 @@ function renderPreGenChecklist() {
   });
 }
 
+function findFreeTeachersAt(R, d, p, excludeTi) {
+  const free = [];
+  S.teachers.forEach((t, ti) => {
+    if (ti === excludeTi) return;
+    if (Array.isArray(t.unavail) && t.unavail.includes(d + "_" + p)) return;
+    let busy = false;
+    for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { busy = true; break; }
+    if (busy) return;
+    let dayLoad = 0;
+    for (let pp = 0; pp < R.P; pp++) {
+      for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, pp)] === ti) { dayLoad++; break; }
+    }
+    free.push({ t, ti, dayLoad });
+  });
+  free.sort((a, b) => a.dayLoad - b.dayLoad);
+  return free;
+}
+
+function assignSubstitution(ci, d, p, absentTi, subTi, dateStr) {
+  if (!RESULT) return false;
+  const R = RESULT;
+  if (absentTi < 0 || subTi < 0 || absentTi === subTi) return false;
+  pushUndo();
+  R.grid[R.idx(ci, d, p)] = subTi;
+  const absName = R.teachers[absentTi] ? R.teachers[absentTi].name : "Teacher";
+  const subName = R.teachers[subTi] ? R.teachers[subTi].name : "Substitute";
+  const clsName = R.classes[ci] ? R.classes[ci].name : "Class";
+  SUBSTITUTIONS.unshift({
+    id: uid("sub"),
+    date: dateStr || new Date().toISOString().slice(0, 10),
+    day: R.days[d],
+    d, p, ci,
+    className: clsName,
+    absentTi, absentName: absName,
+    subTi, subName
+  });
+  saveUserWorkspace();
+  refreshResultAfterEdit();
+  showToast(`Assigned ${subName} to ${clsName} (${R.days[d]} P${p + 1})`, "success");
+  return true;
+}
+
+function renderSubstitutionLog() {
+  const box = el("subLogList");
+  if (!box) return;
+  if (!SUBSTITUTIONS.length) {
+    box.innerHTML = "";
+    return;
+  }
+  const rows = SUBSTITUTIONS.slice(0, 25).map((s, idx) => `
+    <div class="dept-row">
+      <div>
+        <strong>${esc(s.date)} (${esc(s.day)} P${s.p + 1})</strong> · ${esc(s.className)}:
+        <span style="text-decoration:line-through;color:var(--ink-soft)">${esc(s.absentName)}</span> →
+        <strong style="color:var(--good)">${esc(s.subName)}</strong>
+      </div>
+      <button type="button" class="del" data-rev-sub="${idx}" title="Revert substitution">&times;</button>
+    </div>
+  `).join("");
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+      <strong style="font-size:.86rem">Substitution log (${SUBSTITUTIONS.length})</strong>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn small" id="exportSubsCsvBtn">Export log CSV</button>
+        <button type="button" class="btn small" id="clearSubsBtn">Clear log</button>
+      </div>
+    </div>
+    <div style="border:1px solid var(--line);border-radius:8px;max-height:200px;overflow-y:auto">${rows}</div>
+  `;
+  box.querySelectorAll("[data-rev-sub]").forEach(b => {
+    b.onclick = () => {
+      const item = SUBSTITUTIONS.splice(+b.dataset.revSub, 1)[0];
+      if (item && RESULT && RESULT.grid && item.ci < RESULT.C && item.d < RESULT.D && item.p < RESULT.P) {
+        pushUndo();
+        RESULT.grid[RESULT.idx(item.ci, item.d, item.p)] = item.absentTi;
+        refreshResultAfterEdit();
+      } else {
+        renderSubstitutionLog();
+      }
+      saveUserWorkspace();
+      showToast("Reverted substitution");
+    };
+  });
+  if (el("clearSubsBtn")) el("clearSubsBtn").onclick = () => {
+    SUBSTITUTIONS = []; saveUserWorkspace(); renderSubstitutionLog();
+  };
+  if (el("exportSubsCsvBtn")) el("exportSubsCsvBtn").onclick = () => {
+    const csv = ["Date,Day,Period,Class,Absent Teacher,Substitute Teacher"]
+      .concat(SUBSTITUTIONS.map(s => `"${s.date}","${s.day}","P${s.p + 1}","${s.className}","${s.absentName}","${s.subName}"`))
+      .join("\n");
+    triggerBlobDownload(new Blob([csv], { type: "text/csv" }), "substitutions-log.csv");
+  };
+}
+
 function renderSubstituteTool() {
   const ctrl = el("subToolControls"), res = el("subToolResult");
   if (!ctrl || !res) return;
-  if (!S.teachers.length) { ctrl.innerHTML = ""; res.innerHTML = ""; return; }
+  if (!S.teachers.length) { ctrl.innerHTML = ""; res.innerHTML = ""; renderSubstitutionLog(); return; }
   const curT = el("subT") ? el("subT").value : S.teachers[0].id;
   const curD = el("subD") ? +el("subD").value : 0;
-  const curP = el("subP") ? +el("subP").value : 0;
+  const curP = el("subP") ? +el("subP").value : -1;
+  const curDate = el("subDate") ? el("subDate").value : new Date().toISOString().slice(0, 10);
   const sel = (id, items, val) => `<select id="${id}" style="width:auto">${items.map(o => `<option value="${o.v}"${o.v == val ? " selected" : ""}>${esc(o.l)}</option>`).join("")}</select>`;
+  const pItems = [{ v: -1, l: "All periods today" }].concat(Array.from({ length: S.periods }, (_, p) => {
+    const tm = S.timings && S.timings.periods[p] ? ` (${S.timings.periods[p]})` : "";
+    return { v: p, l: `Period ${p + 1}${tm}` };
+  }));
   ctrl.innerHTML =
     `<span style="font-size:.85rem;color:var(--ink-soft)">Absent teacher</span>` +
     sel("subT", S.teachers.map(t => ({ v: t.id, l: t.name })), curT) +
     `<span style="font-size:.85rem;color:var(--ink-soft)">on</span>` +
     sel("subD", S.days.map((d, i) => ({ v: i, l: d })), curD) +
-    sel("subP", Array.from({ length: S.periods }, (_, p) => {
-      const tm = S.timings && S.timings.periods[p] ? ` (${S.timings.periods[p]})` : "";
-      return { v: p, l: `Period ${p + 1}${tm}` };
-    }), curP) +
-    `<button type="button" class="btn small" id="subFindBtn">Find free teachers</button>`;
+    sel("subP", pItems, curP) +
+    `<input type="date" id="subDate" value="${esc(curDate)}" style="font:inherit;font-size:.84rem;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)">` +
+    `<button type="button" class="btn small" id="subFindBtn">Check availability</button>`;
 
   const updateSubList = () => {
-    const tid = el("subT").value, d = +el("subD").value, p = +el("subP").value;
+    const tid = el("subT").value, d = +el("subD").value, pSel = +el("subP").value;
+    const dateStr = el("subDate") ? el("subDate").value : new Date().toISOString().slice(0, 10);
     if (!RESULT) {
-      res.innerHTML = `<p class="hint" style="margin:0">Generate a timetable first to check who is free at ${esc(S.days[d])} P${p + 1}.</p>`;
+      res.innerHTML = `<p class="hint" style="margin:0">Generate or load a timetable first (or click <strong>+ Add blank timetable</strong> above) to assign substitutes.</p>`;
       return;
     }
     const R = RESULT;
-    const free = [];
-    S.teachers.forEach((t, ti) => {
-      if (t.id === tid) return;
-      if (Array.isArray(t.unavail) && t.unavail.includes(d + "_" + p)) return;
-      let busy = false;
-      for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === ti) { busy = true; break; }
-      if (busy) return;
-      let dayLoad = 0;
-      for (let pp = 0; pp < R.P; pp++) {
-        for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, pp)] === ti) { dayLoad++; break; }
-      }
-      free.push({ t, dayLoad });
-    });
-    if (!free.length) {
-      res.innerHTML = `<div class="note warn" style="margin:0">No teachers are free and available at ${esc(S.days[d])} P${p + 1}.</div>`;
+    const absentTi = S.teachers.findIndex(t => t.id === tid);
+    if (absentTi < 0) return;
+
+    // Find all periods where this teacher has a class on day d (or the selected period)
+    const periodsToShow = [];
+    for (let p = 0; p < R.P; p++) {
+      if (pSel >= 0 && p !== pSel) continue;
+      let foundCi = -1;
+      for (let ci = 0; ci < R.C; ci++) if (R.grid[R.idx(ci, d, p)] === absentTi) { foundCi = ci; break; }
+      if (foundCi >= 0 || pSel >= 0) periodsToShow.push({ p, ci: foundCi });
+    }
+    if (!periodsToShow.length) {
+      res.innerHTML = `<div class="note ok" style="margin:0">${esc(S.teachers[absentTi].name)} has no classes scheduled on ${esc(S.days[d])}.</div>`;
       return;
     }
-    free.sort((a, b) => a.dayLoad - b.dayLoad);
-    res.innerHTML = `<div class="chips">${free.map(x => `<span class="chip">${esc(x.t.name)}${x.t.subject ? " (" + esc(x.t.subject) + ")" : ""} · ${x.dayLoad}/${x.t.maxPerDay} today</span>`).join("")}</div>`;
+
+    const html = periodsToShow.map(({ p, ci }) => {
+      const free = findFreeTeachersAt(R, d, p, absentTi);
+      if (ci < 0) {
+        return `<div class="note ok" style="margin:0 0 8px 0"><strong>${esc(S.days[d])} P${p + 1}:</strong> Teacher is free. Available teachers: ${free.map(x => esc(x.t.name)).join(", ") || "None"}</div>`;
+      }
+      const clsName = R.classes[ci] ? R.classes[ci].name : "Class";
+      if (!free.length) {
+        return `<div class="dept-row"><span><strong>P${p + 1} · ${esc(clsName)}</strong></span><span style="color:var(--bad);font-size:.82rem">No free teachers available</span></div>`;
+      }
+      const opts = free.map(x => `<option value="${x.ti}">${esc(x.t.name)}${x.t.subject ? " (" + esc(x.t.subject) + ")" : ""} — ${x.dayLoad}/${x.t.maxPerDay} today</option>`).join("");
+      return `<div class="dept-row" style="gap:8px;flex-wrap:wrap">
+        <span><strong>P${p + 1} · ${esc(clsName)}</strong> <span style="color:var(--ink-soft);font-size:.8rem">(${free.length} free)</span></span>
+        <div class="row" style="gap:6px">
+          <select id="subPick_${d}_${p}" style="width:auto;font-size:.83rem">${opts}</select>
+          <button type="button" class="btn small primary" data-assign-sub="${ci}_${d}_${p}">Assign substitute</button>
+        </div>
+      </div>`;
+    }).join("");
+    res.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:4px 6px">${html}</div>`;
+    res.querySelectorAll("[data-assign-sub]").forEach(btn => {
+      btn.onclick = () => {
+        const [ci, d2, p2] = btn.dataset.assignSub.split("_").map(Number);
+        const selEl = el(`subPick_${d2}_${p2}`);
+        if (!selEl) return;
+        assignSubstitution(ci, d2, p2, absentTi, +selEl.value, dateStr);
+      };
+    });
   };
 
   el("subFindBtn").onclick = updateSubList;
@@ -2319,6 +2637,7 @@ function renderSubstituteTool() {
   el("subD").onchange = updateSubList;
   el("subP").onchange = updateSubList;
   updateSubList();
+  renderSubstitutionLog();
 }
 
 function renderSummary() {
@@ -4346,6 +4665,145 @@ if (el("namedSaveAddBtn")) el("namedSaveAddBtn").onclick = () => {
   el("namedSaveInput").value = "";
   renderNamedSavesList();
   showToast(`Saved "${name}"`, "success");
+};
+
+// Saved Generated Timetables & Blank Timetable Grid
+function saveCurrentGeneratedTimetable(customName) {
+  if (!RESULT) { showToast("Generate or add a timetable first.", "warn"); return false; }
+  const name = (customName || ("Timetable " + formatSaveTime())).trim();
+  SAVED_TIMETABLES.unshift({
+    id: uid("tt"),
+    name,
+    savedAt: formatSaveTime(),
+    state: JSON.parse(JSON.stringify(S)),
+    resultGrid: Array.from(RESULT.grid),
+    resultScore: RESULT.score || 0
+  });
+  if (SAVED_TIMETABLES.length > 20) SAVED_TIMETABLES.length = 20;
+  saveUserWorkspace();
+  renderSavedGenTimetables();
+  showToast(`Saved generated timetable "${name}"`, "success");
+  return true;
+}
+
+function loadGeneratedTimetable(id) {
+  const item = SAVED_TIMETABLES.find(x => x.id === id);
+  if (!item) return false;
+  if (item.state) adopt(item.state);
+  const sv = buildSolver();
+  const grid = new Int16Array(sv.size);
+  grid.fill(-1);
+  if (Array.isArray(item.resultGrid)) {
+    for (let i = 0; i < Math.min(grid.length, item.resultGrid.length); i++) grid[i] = item.resultGrid[i];
+  }
+  ALTERNATIVES = [];
+  ACTIVE_ALT = 0;
+  RESULT = buildResultObj(sv, grid, item.resultScore || 0);
+  if (el("viewToggle")) el("viewToggle").style.display = "flex";
+  renderAll();
+  renderResult();
+  showToast(`Loaded "${item.name}" — ready for substitutions!`, "success");
+  return true;
+}
+
+function createBlankTimetable() {
+  if (!S.classes.length || !S.teachers.length) { showToast("Add at least one class and one teacher first.", "warn"); return; }
+  const sv = buildSolver();
+  const grid = new Int16Array(sv.size);
+  grid.fill(-1);
+  // Pre-fill any locked pins
+  S.classes.forEach((c, ci) => pinsOfClass(c).forEach(pin => {
+    const ti = S.teachers.findIndex(t => t.id === pin.t);
+    if (ti >= 0) grid[sv.idx(ci, pin.d, pin.p)] = ti;
+  }));
+  ALTERNATIVES = [];
+  ACTIVE_ALT = 0;
+  RESULT = buildResultObj(sv, grid, 0);
+  VIEW = "class";
+  if (el("viewToggle")) el("viewToggle").style.display = "flex";
+  renderResult();
+  showToast("Blank timetable created — click any empty cell to assign a teacher!", "success");
+}
+
+function renderSavedGenTimetables() {
+  const bar = el("savedGenTtBar");
+  if (!bar) return;
+  if (!SAVED_TIMETABLES.length) {
+    bar.innerHTML = `<span class="hint" style="margin:0;font-size:.8rem">No saved timetables stored yet. Generate or add a timetable, then click <strong>📌 Save timetable</strong> to store it for substitutions.</span>`;
+    return;
+  }
+  const chips = SAVED_TIMETABLES.map((it, idx) => `
+    <span class="chip">
+      <button type="button" data-load-tt="${esc(it.id)}" style="background:none;border:none;color:inherit;font:inherit;cursor:pointer;padding:0 4px 0 0;font-weight:600" title="Load this timetable">${esc(it.name)}</button>
+      <button type="button" class="del" data-del-tt="${idx}" title="Delete saved timetable">&times;</button>
+    </span>
+  `).join("");
+  bar.innerHTML = `<div style="font-size:.8rem;color:var(--ink-soft);margin-bottom:5px">Stored timetables (click to load):</div><div class="chips">${chips}</div>`;
+  bar.querySelectorAll("[data-load-tt]").forEach(b => {
+    b.onclick = () => loadGeneratedTimetable(b.dataset.loadTt);
+  });
+  bar.querySelectorAll("[data-del-tt]").forEach(b => {
+    b.onclick = () => {
+      SAVED_TIMETABLES.splice(+b.dataset.delTt, 1);
+      saveUserWorkspace();
+      renderSavedGenTimetables();
+    };
+  });
+}
+
+if (el("saveGenTtBtn")) el("saveGenTtBtn").onclick = () => {
+  if (!RESULT) { showToast("Generate or add a timetable first.", "warn"); return; }
+  const defaultName = (S.pdfMeta && S.pdfMeta.department ? S.pdfMeta.department + " " : "") + formatSaveTime();
+  const name = typeof prompt === "function" ? prompt("Name for this saved timetable:", defaultName) : defaultName;
+  if (name !== null) saveCurrentGeneratedTimetable(name || defaultName);
+};
+if (el("addBlankTtBtn")) el("addBlankTtBtn").onclick = createBlankTimetable;
+
+// Auth Modal Events
+let authMode = "login";
+function setAuthMode(mode) {
+  authMode = mode === "register" ? "register" : "login";
+  if (el("authModalTitle")) el("authModalTitle").textContent = authMode === "register" ? "Create Teacher Account" : "Teacher Sign In";
+  if (el("authNameWrap")) el("authNameWrap").style.display = authMode === "register" ? "flex" : "none";
+  if (el("authSubmitBtn")) el("authSubmitBtn").textContent = authMode === "register" ? "Create account" : "Sign in";
+  if (el("authError")) el("authError").textContent = "";
+  document.querySelectorAll("#authModeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.authMode === authMode));
+}
+document.querySelectorAll("#authModeSeg button").forEach(b => {
+  b.onclick = () => setAuthMode(b.dataset.authMode);
+});
+if (el("authBtn")) el("authBtn").onclick = () => {
+  updateAuthUI();
+  if (el("authError")) el("authError").textContent = "";
+  const m = el("authModal");
+  if (m && typeof m.showModal === "function") m.showModal();
+};
+if (el("authModalClose")) el("authModalClose").onclick = () => {
+  const m = el("authModal");
+  if (m && typeof m.close === "function") m.close();
+};
+if (el("authSubmitBtn")) el("authSubmitBtn").onclick = async () => {
+  const email = el("authEmail") ? el("authEmail").value : "";
+  const pw = el("authPassword") ? el("authPassword").value : "";
+  const name = el("authName") ? el("authName").value : "";
+  const res = authMode === "register" ? await registerAccount(name, email, pw) : await loginAccount(email, pw);
+  if (!res.ok) {
+    if (el("authError")) el("authError").textContent = res.error;
+    return;
+  }
+  const m = el("authModal");
+  if (m && typeof m.close === "function") m.close();
+  showToast(authMode === "register" ? `Welcome, ${CURRENT_USER.name}!` : `Signed in as ${CURRENT_USER.email}`, "success");
+};
+if (el("authSignOutBtn")) el("authSignOutBtn").onclick = () => {
+  logoutAccount();
+  const m = el("authModal");
+  if (m && typeof m.close === "function") m.close();
+};
+if (el("authSyncNowBtn")) el("authSyncNowBtn").onclick = () => {
+  manualSave();
+  const m = el("authModal");
+  if (m && typeof m.close === "function") m.close();
 };
 
 // Keyboard navigation for tabs (Left / Right arrows)
